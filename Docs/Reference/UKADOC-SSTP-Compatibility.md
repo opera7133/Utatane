@@ -54,7 +54,8 @@ SEND／NOTIFYは`Ghost`または`ReceiverGhostName`で起動中ゴーストを�
 | DumpBalloon | 🟡 | 対象ゴースト・scopeの保持中バルーンをPNGへ出力。位置／名前付き引数、prefix、event、hideを受理。実バルーンとの画素照合は未確認 |
 | GetFMO | 🟡 | 起動中のメイン・呼び出しゴーストの32文字ID、name、keroname、fullname、path、ghostpathと現在のsakura.surface／kero.surfaceをSOH・CRLF区切りで返す。IDはOwned SSTPでも受理。Windows共有メモリ、HWNDとmodulestateは未提供。実アプリと外部クライアントでの往復確認は未実施 |
 | ReceiverGhostHWnd | ➖ | WindowsのHWND依存のためmacOS対象外 |
-| MoveAsync／SetTrayIcon／SetTrayBalloon | ➖ | macOSに同等のSSP tray／HWND機構がないため対象外 |
+| MoveAsync | ✅ | ループバックのSSTPから対象ゴーストのscope 0を非同期移動。SakuraScript版と同じ引数と完了イベントを利用可能 |
+| SetTrayIcon／SetTrayBalloon | ➖ | macOSに同等のSSP tray／HWND機構がないため対象外 |
 
 `Command[param1,param2]`と`Reference0`以降の両方の引数形式を受理します。レスポンス追加データはUKADOCどおりヘッダー後の空行に続けて返します。
 

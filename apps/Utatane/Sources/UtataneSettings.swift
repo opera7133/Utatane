@@ -339,6 +339,8 @@ final class UtataneSettingsStore: ObservableObject {
         static let balloonTextScalePercent = "display.balloonTextScalePercent"
         static let locksShellToDesktopBottom = "display.locksShellToDesktopBottom"
         static let keepsShellOnScreen = "display.keepsShellOnScreen"
+        static let notifiesWindowOverlap = "display.notifiesWindowOverlap"
+        static let notifiesWindowOffscreen = "display.notifiesWindowOffscreen"
         static let notifiesNowPlaying = "general.notifiesNowPlaying"
         static let showsDebugWindow = "debug.showsWindow"
         static let wineExecutablePath = "windowsShiori.wineExecutablePath"
@@ -547,6 +549,14 @@ final class UtataneSettingsStore: ObservableObject {
         didSet { saveGhostValue(keepsShellOnScreen, kind: Key.keepsShellOnScreen) }
     }
 
+    @Published var notifiesWindowOverlap: Bool {
+        didSet { defaults.set(notifiesWindowOverlap, forKey: Key.notifiesWindowOverlap) }
+    }
+
+    @Published var notifiesWindowOffscreen: Bool {
+        didSet { defaults.set(notifiesWindowOffscreen, forKey: Key.notifiesWindowOffscreen) }
+    }
+
     @Published var notifiesNowPlaying: Bool {
         didSet { defaults.set(notifiesNowPlaying, forKey: Key.notifiesNowPlaying) }
     }
@@ -706,6 +716,10 @@ final class UtataneSettingsStore: ObservableObject {
         balloonTextScalePercent = 100
         locksShellToDesktopBottom = true
         keepsShellOnScreen = true
+        notifiesWindowOverlap = defaults.object(forKey: Key.notifiesWindowOverlap) == nil
+            || defaults.bool(forKey: Key.notifiesWindowOverlap)
+        notifiesWindowOffscreen = defaults.object(forKey: Key.notifiesWindowOffscreen) == nil
+            || defaults.bool(forKey: Key.notifiesWindowOffscreen)
         notifiesNowPlaying = defaults.bool(forKey: Key.notifiesNowPlaying)
         showsDebugWindow = defaults.bool(forKey: Key.showsDebugWindow)
         wineExecutablePath = defaults.string(forKey: Key.wineExecutablePath) ?? ""
@@ -981,6 +995,8 @@ struct UtataneSettingsView: View {
                             Text("サーフェスとバルーンをほかのウィンドウより手前に表示するタイミングを選ぶ。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            Toggle("サーフェスの重なりをゴーストに通知", isOn: $settings.notifiesWindowOverlap)
+                            Toggle("サーフェスの見切れをゴーストに通知", isOn: $settings.notifiesWindowOffscreen)
                         }
                         Section("音楽再生") {
                             Toggle("再生中の曲情報をゴーストに通知", isOn: $settings.notifiesNowPlaying)

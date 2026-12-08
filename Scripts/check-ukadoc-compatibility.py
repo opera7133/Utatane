@@ -58,8 +58,9 @@ def main() -> int:
         flags=re.MULTILINE,
     )
     event_ids = [event_id for event_id, _ in event_rows]
-    if len(event_rows) != 310:
-        failures.append(f"SHIORI Event inventory has {len(event_rows)} rows; expected 310")
+    event_baseline = 311
+    if len(event_rows) != event_baseline:
+        failures.append(f"SHIORI Event inventory has {len(event_rows)} rows; expected {event_baseline}")
     if len(event_ids) != len(set(event_ids)):
         failures.append("SHIORI Event inventory contains duplicate event IDs")
     counts = {status: sum(row_status == status for _, row_status in event_rows) for status in ("✅", "🟡", "❌", "➖")}
@@ -67,8 +68,8 @@ def main() -> int:
         f"調査結果: ✅ {counts['✅']} / 🟡 {counts['🟡']} / "
         f"❌ {counts['❌']} / ➖ {counts['➖']}"
     )
-    if "UKADOC掲載イベント数: 310" not in event_document:
-        failures.append("SHIORI Event inventory does not declare the current 310-event UKADOC baseline")
+    if f"UKADOC掲載イベント数: {event_baseline}" not in event_document:
+        failures.append(f"SHIORI Event inventory does not declare the current {event_baseline}-event UKADOC baseline")
     if expected_summary not in event_document:
         failures.append("SHIORI Event inventory summary does not match its rows")
 

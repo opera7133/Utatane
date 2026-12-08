@@ -9,6 +9,76 @@ import UtataneSakuraScript
 import UtataneShell
 
 @Test @MainActor
+func `move notifications distinguish synchronous playback asynchronous completion and cancellation`() async throws {
+    let (defaults, positions) = makePositionStore()
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try makePNG(width: 80, height: 60).write(to: root.appending(path: "surface0.png"))
+    let bounds = CGRect(x: 100, y: 0, width: 800, height: 600)
+    let geometry = MutablePresentationGeometryProvider(screens: [
+        .init(frame: bounds, visibleFrame: bounds, bitsPerPixel: 32, scale: 1, isPrimary: true)
+    ])
+    let surfaces = SurfaceWindowController(positionStore: positions, geometryProvider: geometry)
+    surfaces.setPlacement(locksToDesktopBottom: false, keepsOnScreen: false)
+    try surfaces.show(shell: ShellDefinition(directory: root, surfaces: [:]), defaultSurfaceIDs: [0: 0, 1: 0])
+    defer { surfaces.resetContent() }
+    surfaces.setStickyWindows(scopes: [0, 1])
+    let player = SakuraScriptPlayer(surfaceWindowController: surfaces, balloonWindowController: BalloonWindowController())
+    var notifications: [(String, [String])] = []
+    var events: [(String, [String])] = []
+    player.onEmbeddedNotification = { id, arguments in
+        await Task.yield()
+        notifications.append((id, arguments))
+    }
+    player.onAsynchronousMoveComplete = { id, arguments in events.append((id, arguments)) }
+
+    await player.playAndWait(
+        .init(rawValue: #"\0\![move,--x=10,--y=20,--base=global,--time=20,--event=walk,--ease=inout]\e"#),
+        balloon: makeBalloon(directory: root)
+    )
+    let notification = try #require(notifications.first)
+    #expect(notification.0 == "OnMoveComplete")
+    #expect(Array(notification.1.prefix(7)) == ["walk", "0", "complete", "10", "20", "0", "0"])
+    #expect(events.isEmpty)
+
+    await player.executeAsynchronousMove(options: ["--base=me", "--x=90", "--y=50", "--time=10000",
+                                                   "--async=OnWalk", "--option=force-overlap-events"])
+    #expect(surfaces.scriptMoveEventIDsByScope == [0: "OnWalk", 1: "OnWalk"])
+    #expect(surfaces.forcesScriptMoveLayoutEvents)
+    await player.executeAsynchronousMove(options: ["cancel"])
+    await player.executeAsynchronousMove(options: ["cancel"])
+    #expect(!surfaces.forcesScriptMoveLayoutEvents)
+    try await requireEventually { !events.isEmpty }
+    #expect(events.count == 1)
+    #expect(events.first?.0 == "OnWalk")
+    #expect(try Array(#require(events.first?.1).prefix(7)) == ["OnWalk", "0", "canceled", "10", "20", "90", "50"])
+
+    await player.executeAsynchronousMove(options: ["--base=global", "--x=30", "--event=instant"])
+    #expect(events.last?.1 == ["instant", "0", "complete", "30", "20", "0", "0", "0"])
+    await player.playAndWait(
+        .init(rawValue: #"\p[99]\![moveasync,--x=20,--event=missing]\e"#),
+        balloon: makeBalloon(directory: root)
+    )
+    #expect(events.last?.1 == ["missing", "99", "canceled", "", "", "", "", "0"])
+}
+
+@Test
+func `move easing preserves endpoints and changes interpolation`() {
+    for (name, first, last) in [
+        ("linear", 0.25, 0.75), ("in", 0.0625, 0.5625),
+        ("out", 0.4375, 0.9375), ("inout", 0.125, 0.875)
+    ] {
+        let easing = ScriptMoveEasing(options: ["--ease=\(name)"])
+        #expect(easing.progress(at: 0) == 0)
+        #expect(easing.progress(at: 0.25) == first)
+        #expect(easing.progress(at: 0.75) == last)
+        #expect(easing.progress(at: 1) == 1)
+    }
+}
+
+@Test @MainActor
 func `script moves follow sticky groups unless explicitly ignored and replace active moves`() async throws {
     let (defaults, positions) = makePositionStore()
     defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }

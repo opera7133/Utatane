@@ -69,6 +69,7 @@ UKADOC掲載は102項目。現在利用するのはかなり限定的。
 | 利用 | scope別`bindoption*.group`の`mustselect`・`multiple` |
 | 利用 | scope別`menuitem*`／`menuitemex*`の着せ替え順序・区切り・表示名、`menu,hidden` |
 | 利用 | scope別`seriko.alignmenttodesktop`、`defaultleft/top`、balloonの`offsetx/y/xl/xr/yl/yr/xc/yc/xb/yb`・`alignment`（left/right/center/bottom）・`dontmove`・`syncscale` |
+| 利用 | `seriko.overlap.ratio`。重なり・見切れのSHIORIイベントで、サーフェスの実描画矩形を中心から10〜200%に拡縮。既定は80%。Ghost全体＜Ghost scope別＜Shell全体＜Shell scope別の順で優先 |
 | 保持 | scope別`defaultx/defaulty` |
 | 別経路で利用 | `readme`、`readme.charset` |
 | menu装飾 | 自動／macOS標準を選択可能。自動ではShellの画像・色・フォントとSHIORI Resourceによる上書きを反映。画像端の延長、階層、選択状態、無効項目、キー操作、画面端・スクロールを合成素材でテスト。実ゴーストのマウス・VoiceOver操作とSSPとの完全な描画一致は未確認 |

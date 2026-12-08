@@ -547,6 +547,44 @@ struct SurfaceImageLoader {
         return image
     }
 
+    func normalizedOverlapBounds(of image: NSImage) -> CGRect {
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard let source = bestBitmapRepresentation(in: image)
+            ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(NSBitmapImageRep.init(cgImage:)),
+            source.hasAlpha
+        else { return full }
+        let isRGBA = source.bitsPerSample == 8 && source.samplesPerPixel == 4
+            && source.bitsPerPixel == 32 && !source.isPlanar && !source.bitmapFormat.contains(.alphaFirst)
+        guard let bitmap = isRGBA ? source : rgbaBitmap(from: source), let bytes = bitmap.bitmapData else {
+            return full
+        }
+        let width = bitmap.pixelsWide
+        let height = bitmap.pixelsHigh
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        for y in 0 ..< height {
+            let row = bytes.advanced(by: y * bitmap.bytesPerRow)
+            for x in 0 ..< width where row[x * 4 + 3] != 0 {
+                minX = min(minX, x)
+                minY = min(minY, y)
+                maxX = max(maxX, x)
+                maxY = y
+            }
+        }
+        let drawnWidth = maxX - minX + 1
+        let drawnHeight = maxY - minY + 1
+        // Small drawings use the full rendered canvas, including expanded animation layers.
+        guard drawnWidth >= 50, drawnHeight >= 50 else { return full }
+        return CGRect(
+            x: CGFloat(minX) / CGFloat(width),
+            y: CGFloat(height - maxY - 1) / CGFloat(height),
+            width: CGFloat(drawnWidth) / CGFloat(width),
+            height: CGFloat(drawnHeight) / CGFloat(height)
+        )
+    }
+
     private func bestBitmapRepresentation(in image: NSImage) -> NSBitmapImageRep? {
         image.representations.compactMap { $0 as? NSBitmapImageRep }.max { lhs, rhs in
             let lhsFrames = lhs.value(forProperty: .frameCount) as? Int ?? 1

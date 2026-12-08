@@ -20,6 +20,7 @@ public struct ShellDefinition: Sendable, Equatable {
     public let stickyWindowScopes: [Int]
     public let desktopAlignment: ShellDesktopAlignment?
     public let presentationSettings: [Int: ShellScopePresentationSettings]
+    public let overlapRatios: SurfaceOverlapRatios
 
     public init(
         directory: URL,
@@ -95,7 +96,8 @@ public struct ShellDefinition: Sendable, Equatable {
         zOrder: [Int] = [],
         stickyWindowScopes: [Int] = [],
         desktopAlignment: ShellDesktopAlignment? = nil,
-        presentationSettings: [Int: ShellScopePresentationSettings] = [:]
+        presentationSettings: [Int: ShellScopePresentationSettings] = [:],
+        overlapRatios: SurfaceOverlapRatios = .init()
     ) {
         self.directory = directory
         self.surfaces = surfaces
@@ -115,6 +117,7 @@ public struct ShellDefinition: Sendable, Equatable {
         self.stickyWindowScopes = stickyWindowScopes
         self.desktopAlignment = desktopAlignment
         self.presentationSettings = presentationSettings
+        self.overlapRatios = overlapRatios
     }
 
     public func resolveSurface(_ identifier: String, scope: Int) -> Int? {
@@ -199,7 +202,8 @@ public struct ShellDefinition: Sendable, Equatable {
             desktopAlignment: desktopAlignment ?? ghost.desktopAlignment.flatMap {
                 ShellDesktopAlignment(rawValue: $0.rawValue)
             },
-            presentationSettings: mergedPresentationSettings
+            presentationSettings: mergedPresentationSettings,
+            overlapRatios: overlapRatios.applyingDefaults(from: ghost.overlapRatios)
         )
     }
 }

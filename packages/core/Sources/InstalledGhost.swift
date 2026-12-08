@@ -95,6 +95,7 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
     public let preventsBalloonMovement: Bool
     public let synchronizesBalloonScale: Bool
     public let iconFilename: String?
+    public let overlapRatios: SurfaceOverlapRatios
 
     public var id: URL {
         rootDirectory
@@ -136,7 +137,8 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
         desktopAlignment: GhostDesktopAlignment? = nil,
         preventsBalloonMovement: Bool = false,
         synchronizesBalloonScale: Bool = false,
-        iconFilename: String? = nil
+        iconFilename: String? = nil,
+        overlapRatios: SurfaceOverlapRatios = .init()
     ) {
         self.name = name
         self.rootDirectory = rootDirectory
@@ -163,5 +165,6 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
         self.preventsBalloonMovement = preventsBalloonMovement
         self.synchronizesBalloonScale = synchronizesBalloonScale
         self.iconFilename = iconFilename
+        self.overlapRatios = overlapRatios
     }
 }

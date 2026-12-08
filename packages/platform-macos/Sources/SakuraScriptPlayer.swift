@@ -251,6 +251,7 @@ public final class SakuraScriptPlayer {
     public var onTalkPlayback: (@MainActor (SakuraScriptTalkPhase, SakuraScript, SakuraScriptPlaybackContext) -> Void)?
     public var onEmbeddedNotification: (@MainActor (String, [String]) async -> Void)?
     public var onEmbeddedEvent: (@MainActor (String, [String]) async -> SakuraScript?)?
+    public var onAsynchronousMoveComplete: (@MainActor (String, [String]) -> Void)?
     public var onTextAreaBox: (@MainActor (SakuraScriptInputCommand, Int) async -> SakuraScript?)?
     public var onCloseTextAreaBox: (@MainActor (String) -> Void)?
     public var onInputBox: (@MainActor (SakuraScriptInputCommand) async -> SakuraScript?)?
@@ -488,6 +489,26 @@ public final class SakuraScriptPlayer {
         let presentation = surfaceWindowController.captureReloadPresentation()
         balloonWindowController.configure(shell: shell)
         try surfaceWindowController.show(shell: shell, defaultSurfaceIDs: defaultSurfaceIDs, restoring: presentation)
+    }
+
+    public func executeAsynchronousMove(options: [String]) async {
+        guard case let .moveSurface(x, y, time, isAsync, options) = SakuraScriptParser.moveToken(
+            options: options,
+            isAsync: true
+        ) else { return }
+        await moveSurface(scope: 0, x: x, y: y, time: time, isAsync: isAsync, options: options)
+    }
+
+    private func moveSurface(scope: Int, x: Int?, y: Int?, time: Int, isAsync: Bool, options: [String]) async {
+        await surfaceWindowController.moveSurface(
+            scope: scope, x: x, y: y, time: time, isAsync: isAsync, options: options
+        ) { [onAsynchronousMoveComplete, onEmbeddedNotification] id, arguments in
+            if isAsync {
+                onAsynchronousMoveComplete?(id, arguments)
+            } else {
+                await onEmbeddedNotification?(id, arguments)
+            }
+        }
     }
 
     public func play(
@@ -1802,14 +1823,7 @@ public final class SakuraScriptPlayer {
                     if time > 0 {
                         finishRenderingBatch()
                     }
-                    await surfaceWindowController.moveSurface(
-                        scope: scope,
-                        x: x,
-                        y: y,
-                        time: time,
-                        isAsync: isAsync,
-                        options: options
-                    )
+                    await moveSurface(scope: scope, x: x, y: y, time: time, isAsync: isAsync, options: options)
                 case let .setPosition(x, y, targetScope):
                     await surfaceWindowController.setFixedPosition(
                         x: x,

@@ -64,7 +64,8 @@ public struct GhostPackageLoader: Sendable {
             },
             preventsBalloonMovement: Self.boolean(metadata["balloon.dontmove"], default: false),
             synchronizesBalloonScale: Self.boolean(metadata["balloon.syncscale"], default: false),
-            iconFilename: metadata["icon"].flatMap { $0.isEmpty ? nil : $0 }
+            iconFilename: metadata["icon"].flatMap { $0.isEmpty ? nil : $0 },
+            overlapRatios: SurfaceOverlapRatios(metadata: metadata)
         )
     }
 

@@ -113,7 +113,8 @@ public final class SurfaceWindowController {
     private var stayOnTop = true
     private var stickyGroups: [Set<Int>] = []
     private var osuwariTasks: [Int: Task<Void, Never>] = [:]
-    private var scriptMoves: [Int: (id: UUID, scopes: Set<Int>, task: Task<Void, Never>)] = [:]
+    private var scriptMoves: [Int: ScriptMove] = [:]
+    private var scriptMoveGeneration = UUID()
     private var collisionMode = (enabled: false, showsNames: true)
     private var displayHandoverTracker = DisplayHandoverTracker()
 
@@ -130,6 +131,7 @@ public final class SurfaceWindowController {
     public var onMouseGesture: (@MainActor (GhostMouseGestureEvent) -> Void)?
     public var onSurfaceChange: (@MainActor (Int, Int?, Int) -> Void)?
     public var onWindowMove: (@MainActor (Int, NSPoint) -> Void)?
+    public var onScriptMoveFrame: (@MainActor (_ finalFrame: Bool) -> Void)?
     public var onDisplayHandover: (@MainActor (DisplayHandoverEvent) -> Void)?
     var onPresentationMove: (@MainActor (Int, NSPoint, PresentationItemMoveReason) -> Void)?
     public var onNarDrop: (@MainActor (Int, [URL]) -> Void)?
@@ -198,7 +200,7 @@ public final class SurfaceWindowController {
                 task.cancel()
             }
             for move in scriptMoves.values {
-                move.task.cancel()
+                move.task?.cancel()
             }
             for character in characters.values {
                 character.discard()
@@ -851,13 +853,23 @@ public final class SurfaceWindowController {
         y: Int?,
         time: Int,
         isAsync: Bool,
-        options: [String] = []
+        options: [String] = [],
+        onCompletion: (@MainActor (String, [String]) async -> Void)? = nil
     ) async {
         if isAsync, options.first?.lowercased() == "cancel" {
             cancelScriptMove(scope: scope)
             return
         }
-        guard let character = characters[scope], let currentFrame = character.windowFrame else { return }
+        let eventID = options.last(where: {
+            let option = $0.lowercased()
+            return option.hasPrefix("--event=") || option.hasPrefix("--async=")
+        }).map { String($0.dropFirst(8)) } ?? ""
+        guard let character = characters[scope], let currentFrame = character.windowFrame else {
+            await reportScriptMove(
+                scope: scope, eventID: eventID, completed: false, target: nil, frame: nil, elapsed: 0, send: onCompletion
+            )
+            return
+        }
         let targetOrigin: NSPoint
         let anchorsToScope: Bool
         if options.isEmpty {
@@ -879,43 +891,80 @@ public final class SurfaceWindowController {
                 cancelScriptMove(scope: movingScope)
             }
         }
-        if time <= 0 {
+        if time <= 0 || currentFrame.origin == targetOrigin {
             setScriptMoveOrigin(targetOrigin, scope: scope, followers: scopes.subtracting([scope]))
+            await reportScriptMove(
+                scope: scope, eventID: eventID, completed: true, target: targetOrigin,
+                frame: character.windowFrame, elapsed: 0, send: onCompletion
+            )
             return
         }
-        let id = UUID()
+        let move = ScriptMove(
+            scopes: scopes, eventID: eventID,
+            forcesLayoutEvents: options.contains { $0.lowercased() == "--option=force-overlap-events" }
+        )
+        let easing = ScriptMoveEasing(options: options)
+        let followers = scopes.subtracting([scope])
+        let generation = scriptMoveGeneration
         let task = Task { @MainActor [weak self] in
-            let start = ContinuousClock.now
-            let duration = Double(time) / 1000
-            while !Task.isCancelled {
-                let elapsed = start.duration(to: .now).components
-                let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-                let progress = min(1, seconds / duration)
-                self?.setScriptMoveOrigin(NSPoint(
+            defer { move.task = nil }
+            while !Task.isCancelled, let self, let character = characters[scope], character.windowFrame != nil {
+                let fraction = min(1, move.elapsedMilliseconds / Double(time))
+                let progress = easing.progress(at: fraction)
+                setScriptMoveOrigin(NSPoint(
                     x: currentFrame.minX + (targetOrigin.x - currentFrame.minX) * progress,
                     y: currentFrame.minY + (targetOrigin.y - currentFrame.minY) * progress
-                ), scope: scope, followers: scopes.subtracting([scope]))
-                if progress >= 1 {
+                ), scope: scope, followers: followers)
+                onScriptMoveFrame?(fraction >= 1)
+                if fraction >= 1 {
+                    move.completed = true
                     break
                 }
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { break }
             }
-            if self?.scriptMoves[scope]?.id == id {
-                self?.scriptMoves[scope] = nil
+            guard let self, scriptMoveGeneration == generation else { return }
+            if scriptMoves[scope] === move {
+                scriptMoves.removeValue(forKey: scope)
             }
+            guard !eventID.isEmpty, let onCompletion else { return }
+            let frame = move.cancellationTime == nil ? characters[scope]?.windowFrame : move.cancellationFrame
+            let elapsed = move.cancellationTime ?? Int(move.elapsedMilliseconds)
+            // A canceled motion still reports its outcome to the owning ghost.
+            await Task { @MainActor in
+                guard scriptMoveGeneration == generation else { return }
+                await reportScriptMove(
+                    scope: scope, eventID: eventID, completed: move.completed, target: targetOrigin,
+                    frame: frame, elapsed: elapsed, send: onCompletion
+                )
+            }.value
         }
-        scriptMoves[scope] = (id, scopes, task)
+        move.task = task
+        scriptMoves[scope] = move
         if !isAsync {
-            await withTaskCancellationHandler {
-                await task.value
-            } onCancel: {
-                task.cancel()
-            }
+            await task.value
         }
     }
 
     private func cancelScriptMove(scope: Int) {
-        scriptMoves.removeValue(forKey: scope)?.task.cancel()
+        guard let move = scriptMoves[scope], move.cancellationTime == nil else { return }
+        move.cancellationFrame = characters[scope]?.windowFrame
+        move.cancellationTime = Int(move.elapsedMilliseconds)
+        move.task?.cancel()
+    }
+
+    private func reportScriptMove(
+        scope: Int, eventID: String, completed: Bool, target: NSPoint?, frame: NSRect?, elapsed: Int,
+        send: (@MainActor (String, [String]) async -> Void)?
+    ) async {
+        guard !eventID.isEmpty, let send else { return }
+        let primary = geometryProvider.mainScreen?.frame
+        let x = frame.map { String(Int($0.minX - (primary?.minX ?? 0))) } ?? ""
+        let y = frame.flatMap { rect in primary.map { String(Int($0.maxY - rect.maxY)) } } ?? ""
+        let dx = completed ? "0" : frame.flatMap { rect in target.map { String(Int($0.x - rect.minX)) } } ?? ""
+        let dy = completed ? "0" : frame.flatMap { rect in target.map { String(Int(rect.minY - $0.y)) } } ?? ""
+        await send(eventID.hasPrefix("On") ? eventID : "OnMoveComplete", [
+            eventID, String(scope), completed ? "complete" : "canceled", x, y, dx, dy, String(elapsed)
+        ])
     }
 
     private func stickyMoveScopes(for scope: Int) -> Set<Int> {
@@ -941,7 +990,35 @@ public final class SurfaceWindowController {
     }
 
     var activeScriptMoveScopes: Set<Int> {
-        Set(scriptMoves.keys)
+        Set(scriptMoves.keys.filter { scriptMoves[$0]?.task?.isCancelled == false })
+    }
+
+    public var scriptMoveEventIDsByScope: [Int: String] {
+        var result: [Int: String] = [:]
+        for move in scriptMoves.values where move.task?.isCancelled == false {
+            for scope in move.scopes {
+                result[scope] = move.eventID
+            }
+        }
+        return result
+    }
+
+    public var forcesScriptMoveLayoutEvents: Bool {
+        scriptMoves.values.contains { $0.forcesLayoutEvents && $0.task?.isCancelled == false }
+    }
+
+    public func windowLayoutEntry(
+        for scope: Int, ownerID: String, characterName: String, visibleScreenFrames: [CGRect]
+    ) -> WindowLayoutEntry? {
+        guard let frame = characters[scope]?.overlapBounds else { return nil }
+        return WindowLayoutEntry(
+            ownerID: ownerID,
+            characterName: characterName,
+            scope: scope,
+            frame: frame,
+            visibleScreenFrames: visibleScreenFrames,
+            detectionRatio: shell?.overlapRatios.ratio(for: scope) ?? 80
+        )
     }
 
     private func scriptMoveOrigin(scope: Int, x: Int?, y: Int?, options: [String]) -> (origin: NSPoint, anchorsToScope: Bool)? {
@@ -1146,8 +1223,9 @@ public final class SurfaceWindowController {
 
     public func resetContent() {
         stopOsuwari()
+        scriptMoveGeneration = UUID()
         for move in scriptMoves.values {
-            move.task.cancel()
+            move.task?.cancel()
         }
         scriptMoves.removeAll()
         zOrderGroups.removeAll()
@@ -1491,6 +1569,7 @@ private final class CharacterSurfaceController {
     private var scriptTranslation = SurfacePoint(x: 0, y: 0)
     private var isRepaintLocked = false
     private var pendingAnimationImage: NSImage?
+    private var cachedOverlapBounds: (image: NSImage, normalized: CGRect)?
     private var schedulerTask: Task<Void, Never>?
     private var talkCharacterCount = 0
 
@@ -1631,6 +1710,23 @@ private final class CharacterSurfaceController {
     var visibleWindowFrame: NSRect? {
         guard item?.isVisible == true else { return nil }
         return item?.frame
+    }
+
+    var overlapBounds: CGRect? {
+        guard let frame = visibleWindowFrame else { return nil }
+        guard let image = imageView?.image else { return frame }
+        if cachedOverlapBounds?.image !== image {
+            cachedOverlapBounds = (image, imageLoader.normalizedOverlapBounds(of: image))
+        }
+        guard let bounds = cachedOverlapBounds?.normalized else { return frame }
+        let x = imageView?.flipsHorizontally == true ? 1 - bounds.maxX : bounds.minX
+        let y = imageView?.flipsVertically == true ? 1 - bounds.maxY : bounds.minY
+        return CGRect(
+            x: frame.minX + frame.width * x,
+            y: frame.minY + frame.height * y,
+            width: frame.width * bounds.width,
+            height: frame.height * bounds.height
+        )
     }
 
     var runningAnimationIDs: [Int] {

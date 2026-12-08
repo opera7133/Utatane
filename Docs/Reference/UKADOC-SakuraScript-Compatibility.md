@@ -58,7 +58,7 @@ UKADOC分類行数: 150
 | `\![set,alpha,...]` | ✅ | scope別の0〜100指定、上限クランプ、負値で値を維持した再描画、`--time`・旧位置引数によるアニメーション、`--wait`に対応 |
 | effect / effect2 / filter | ➖ | SSPのWindows用サーフェスエフェクトプラグインを呼ぶ命令。互換プラグイン実行基盤がmacOSにないため対象外 |
 | `\4`, `\5` | ✅ | `\4`（他キャラから離れる方向への一定移動）と `\5`（他キャラとの隣接位置への接近移動）に対応 |
-| `\![move]`, `\![moveasync]` | 🟡 | 同期・非同期移動、スコープ番号・me・screen・primaryscreen・globalの基準、base-offset／move-offsetのleft・right・top・bottom・center・baseに対応。旧形式の引数、Y下向きの座標とfixにも対応。非同期移動の`cancel`、sticky-window追従、`--option=ignore-sticky-window`に対応。他ゴーストの名前による基準指定は未対応 |
+| `\![move]`, `\![moveasync]` | 🟡 | 同期・非同期移動、スコープ番号・me・screen・primaryscreen・globalの基準、base-offset／move-offsetのleft・right・top・bottom・center・base、旧形式の引数、Y下向きの座標とfixに対応。非同期移動の`cancel`、sticky-window追従、`--option=ignore-sticky-window`に対応。SSP 2.9.45形式の`--event=`／`--async=`、`--ease=linear/in/out/inout`、`--option=force-overlap-events`を利用可能。他ゴーストの名前による基準指定は未対応 |
 | `\![set/reset,position...]` | ✅ | `set,position,x,y,scope`で指定scopeをスクリーン座標へ移動してドラッグ固定し、`reset,position`で全scopeの固定を解除 |
 | `\![set/reset,zorder...]` | 🟡 | surfaceスコープの前後関係を左から手前の順として保持。複数グループ、サーフェス更新・再表示・シェル再読み込み後の維持とresetによる解除に対応。balloonを含む個別ウィンドウ指定は未対応 |
 | `\![set/reset,sticky-window...]` | ✅ | `\![set,sticky-window,スコープ...]` による複数キャラクターウィンドウの連動ドラッグ移動と、`\![reset,sticky-window]` による解除に対応 |

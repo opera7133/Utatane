@@ -1,4 +1,6 @@
 {
+  "サーフェスの重なりをゴーストに通知" : "Notify ghosts when surfaces overlap",
+  "サーフェスの見切れをゴーストに通知" : "Notify ghosts when surfaces go offscreen",
   "一括操作" : "Batch Actions",
   "チェックした項目（表示中）" : "Checked Items (Visible)",
   "表示中の対象をすべてチェック" : "Check All Visible Eligible Items",

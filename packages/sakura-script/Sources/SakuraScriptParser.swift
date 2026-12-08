@@ -1393,16 +1393,10 @@ public struct SakuraScriptParser: Sendable {
                             eventID: eventID
                         )))
                     } else if arguments.count >= 1, ["move", "moveasync"].contains(arguments[0].lowercased()) {
-                        let isAsync = arguments[0].lowercased() == "moveasync"
-                        let options = Array(arguments.dropFirst())
-                        let x = Self.optionValue("x", in: options).flatMap(Int.init)
-                            ?? (options.count >= 1 ? Int(options[0]) : nil)
-                        let y = Self.optionValue("y", in: options).flatMap(Int.init)
-                            ?? (options.count >= 2 ? Int(options[1]) : nil)
-                        let time = Self.optionValue("time", in: options).flatMap(Int.init)
-                            ?? (options.count >= 3 ? Int(options[2]) : nil)
-                            ?? 0
-                        tokens.append(.moveSurface(x: x, y: y, time: max(0, time), isAsync: isAsync, options: options))
+                        tokens.append(Self.moveToken(
+                            options: Array(arguments.dropFirst()),
+                            isAsync: arguments[0].lowercased() == "moveasync"
+                        ))
                     } else if arguments.count >= 2,
                               arguments[0].lowercased() == "execute",
                               arguments[1].lowercased() == "dumpsurface"
@@ -1774,6 +1768,23 @@ public struct SakuraScriptParser: Sendable {
             options: options.compactMap { optionValue("option", in: [$0]) },
             balloonID: optionValue("balloon", in: options).flatMap(Int.init),
             placeholder: optionValue("placeholder", in: options)
+        )
+    }
+
+    public static func moveToken(options: [String], isAsync: Bool) -> SakuraScriptToken {
+        let operands = options.filter { !$0.hasPrefix("--") }
+        func coordinate(_ name: String, at index: Int) -> Int? {
+            if let value = optionValue(name, in: options) {
+                return Int(value)
+            }
+            return operands.indices.contains(index) ? Int(operands[index]) : nil
+        }
+        return .moveSurface(
+            x: coordinate("x", at: 0),
+            y: coordinate("y", at: 1),
+            time: max(0, coordinate("time", at: 2) ?? 0),
+            isAsync: isAsync,
+            options: options
         )
     }
 

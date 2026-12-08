@@ -106,7 +106,8 @@ public struct ShellLoader: Sendable {
             zOrder: shellMetadata.zOrder,
             stickyWindowScopes: shellMetadata.stickyWindowScopes,
             desktopAlignment: shellMetadata.desktopAlignment,
-            presentationSettings: shellMetadata.presentationSettings
+            presentationSettings: shellMetadata.presentationSettings,
+            overlapRatios: shellMetadata.overlapRatios
         )
     }
 
@@ -210,11 +211,12 @@ public struct ShellLoader: Sendable {
         zOrder: [Int],
         stickyWindowScopes: [Int],
         desktopAlignment: ShellDesktopAlignment?,
-        presentationSettings: [Int: ShellScopePresentationSettings]
+        presentationSettings: [Int: ShellScopePresentationSettings],
+        overlapRatios: SurfaceOverlapRatios
     ) {
         let url = shellDirectory.appending(path: "descript.txt", directoryHint: .notDirectory)
         guard let text = try? readText(from: url) else {
-            return (false, false, [:], [:], [:], [:], [], [], [], nil, [:])
+            return (false, false, [:], [:], [:], [:], [], [], [], nil, [:], .init())
         }
         var usesSelfAlpha = false
         var usesFullSelfAlpha = false
@@ -228,6 +230,7 @@ public struct ShellLoader: Sendable {
         var stickyWindowScopes: [Int] = []
         var desktopAlignment: ShellDesktopAlignment?
         var presentationBuilders: [Int: ShellScopePresentationBuilder] = [:]
+        var overlapRatios = SurfaceOverlapRatios()
         for line in text.split(whereSeparator: \ .isNewline) {
             let fields = line.split(separator: ",", maxSplits: 1).map {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,6 +243,10 @@ public struct ShellLoader: Sendable {
                 continue
             }
             let key = fields[0].lowercased()
+            if key.hasSuffix("seriko.overlap.ratio") {
+                overlapRatios.read(key: key, value: fields[1])
+                continue
+            }
             if key == "seriko.zorder" {
                 zOrder = integerList(fields[1])
                 continue
@@ -381,7 +388,8 @@ public struct ShellLoader: Sendable {
             zOrder,
             stickyWindowScopes,
             desktopAlignment,
-            presentationBuilders.mapValues(\.settings)
+            presentationBuilders.mapValues(\.settings),
+            overlapRatios
         )
     }
 

@@ -391,6 +391,7 @@ private struct UtataneRootView: View {
     private let batterySampler = MacOSBatterySampler()
     @State private var batteryTransitionDetector = BatteryTransitionDetector()
     @State private var previousWindowLayoutSnapshot: WindowLayoutSnapshot?
+    @State private var lastWindowLayoutSample: ContinuousClock.Instant?
     @State private var previousRecycleBinSnapshot: RecycleBinSnapshot?
     @State private var nowPlayingChangeDetector = NowPlayingChangeDetector()
     @State private var desktopWallpaperChangeDetector = DesktopWallpaperChangeDetector()
@@ -1362,7 +1363,14 @@ private struct UtataneRootView: View {
         broadcastEvent(.shiori(id: id, references: [0: values.joined(separator: "\u{1}")]))
     }
 
-    private func dispatchWindowLayoutEvents() {
+    private func dispatchWindowLayoutEvents(duringMove: Bool = false, finalFrame: Bool = false) {
+        let now = ContinuousClock.now
+        if duringMove, !finalFrame, let lastWindowLayoutSample,
+           lastWindowLayoutSample.duration(to: now) < .milliseconds(100)
+        {
+            return
+        }
+        lastWindowLayoutSample = now
         let screenFrames = presentationGeometry.visibleFrames
         var targets: [(
             id: String,
@@ -1371,55 +1379,50 @@ private struct UtataneRootView: View {
             send: @MainActor @Sendable (GhostEvent) -> Void
         )] = []
         if let currentGhost {
-            let name = currentGhost.characters.first(where: { $0.scope == 0 })?.name ?? currentGhost.name
+            let name = currentGhost.characterName(for: 0, shell: selectedShell) ?? currentGhost.name
             targets.append((currentGhost.id.path, name, surfaceWindowController, sendEvent))
         }
         for runtime in calledGhosts.values {
-            let name = runtime.ghost.characters.first(where: { $0.scope == 0 })?.name ?? runtime.ghost.name
+            let name = runtime.ghost.characterName(for: 0, shell: runtime.shell) ?? runtime.ghost.name
             targets.append((runtime.ghost.id.path, name, runtime.surfaceController, runtime.send))
         }
+        targets.sort { $0.id < $1.id }
         let entries = targets.flatMap { target in
-            target.controller.visibleScopes.compactMap { scope -> WindowLayoutEntry? in
-                guard let frame = target.controller.windowFrame(for: scope) else { return nil }
-                return WindowLayoutEntry(
+            target.controller.visibleScopes.compactMap { scope in
+                target.controller.windowLayoutEntry(
+                    for: scope,
                     ownerID: target.id,
                     characterName: target.name,
-                    scope: scope,
-                    frame: frame,
                     visibleScreenFrames: screenFrames
                 )
             }
         }
         let current = WindowLayoutSnapshot(entries: entries)
-        guard let previous = previousWindowLayoutSnapshot else {
-            previousWindowLayoutSnapshot = current
-            return
-        }
-        for target in targets {
-            let overlap = current.overlapsByOwner[target.id] ?? ""
-            let previousOverlap = previous.overlapsByOwner[target.id] ?? ""
-            if overlap != previousOverlap {
-                target.send(.shiori(id: "OnOverlap", references: [0: overlap, 1: previousOverlap]))
-            }
-            let offscreen = current.offscreenByOwner[target.id] ?? ""
-            let previousOffscreen = previous.offscreenByOwner[target.id] ?? ""
-            if offscreen != previousOffscreen {
-                target.send(.shiori(id: "OnOffscreen", references: [0: offscreen, 1: previousOffscreen]))
-            }
-        }
-        if current.allOverlaps != previous.allOverlaps {
-            broadcastEvent(.shiori(
-                id: "OnOtherOverlap",
-                references: [0: current.allOverlaps, 1: previous.allOverlaps]
-            ))
-        }
-        if current.allOffscreen != previous.allOffscreen {
-            broadcastEvent(.shiori(
-                id: "OnOtherOffscreen",
-                references: [0: current.allOffscreen, 1: previous.allOffscreen]
-            ))
-        }
+        let previous = previousWindowLayoutSnapshot
+        guard previous != current else { return }
         previousWindowLayoutSnapshot = current
+        guard let previous else { return }
+        let moving = Dictionary(uniqueKeysWithValues: targets.map {
+            ($0.id, $0.controller.scriptMoveEventIDsByScope)
+        })
+        let events: [(WindowLayoutSnapshot.Change, String, String, Bool)] = [
+            (.overlap, "OnOverlap", "OnOtherOverlap", networkSettings.notifiesWindowOverlap),
+            (.offscreen, "OnOffscreen", "OnOtherOffscreen", networkSettings.notifiesWindowOffscreen)
+        ]
+        for (change, localEvent, globalEvent, enabled) in events {
+            for target in targets where enabled || target.controller.forcesScriptMoveLayoutEvents {
+                if let references = current.references(
+                    for: change, previous: previous, receiver: target.id, global: false, moving: moving
+                ) {
+                    target.send(.shiori(id: localEvent, references: references))
+                }
+                if let references = current.references(
+                    for: change, previous: previous, receiver: target.id, global: true, moving: moving
+                ) {
+                    target.send(.shiori(id: globalEvent, references: references))
+                }
+            }
+        }
     }
 
     private func sendFileDropEvents(scope: Int, urls: [URL]) {
@@ -2364,6 +2367,9 @@ private struct UtataneRootView: View {
             }
             selectedShell = shellChoice
             try show(shell: shellChoice, restoring: reloadPresentation)
+            surfaceWindowController.onScriptMoveFrame = { finalFrame in
+                dispatchWindowLayoutEvents(duringMove: true, finalFrame: finalFrame)
+            }
             surfaceWindowController.onMouseClick = { scope, region in
                 lastClickedRegion = "scope \(scope): \(region ?? "範囲外")"
             }
@@ -2662,6 +2668,11 @@ private struct UtataneRootView: View {
             scriptPlayer.onEmbeddedNotification = { id, arguments in
                 _ = try? await session?.handle(event: .notification(id: id, references:
                     Dictionary(uniqueKeysWithValues: arguments.enumerated().map { ($0.offset, $0.element) })))
+            }
+            scriptPlayer.onAsynchronousMoveComplete = { id, arguments in
+                sendEvent(.shiori(id: id, references: Dictionary(
+                    uniqueKeysWithValues: arguments.enumerated().map { ($0.offset, $0.element) }
+                )))
             }
             scriptPlayer.onEmbeddedEvent = { id, arguments in
                 guard let embeddedSession = session else { return nil }
@@ -6491,6 +6502,9 @@ private struct UtataneRootView: View {
             runtime.installedGhosts = { model.ghosts }
             runtime.currentDate = { DeveloperVirtualClock.date(realDate: Date(), offset: developerVirtualTimeOffset) }
             runtime.onError = { showError($0.localizedDescription) }
+            runtime.surfaceController.onScriptMoveFrame = { finalFrame in
+                dispatchWindowLayoutEvents(duringMove: true, finalFrame: finalFrame)
+            }
             runtime.onNarDrop = { installNars(from: $0) }
             runtime.onCalendarURLDrop = { try await calendarWindowController.subscribe(from: $0) }
             runtime.onWallpaperDrop = { url in await changeDesktopWallpaper(to: url) }
@@ -8265,6 +8279,10 @@ private struct UtataneRootView: View {
                 eventID: sstpOption("--event", in: options),
                 password: sstpOption("--password", in: options)
             ))
+            return SSTPResponse(statusCode: 204, reason: "No Content")
+        case "moveasync":
+            guard let target else { return SSTPResponse(statusCode: 503, reason: "Service Unavailable") }
+            await target.player.executeAsynchronousMove(options: parsed.parameters)
             return SSTPResponse(statusCode: 204, reason: "No Content")
         case "dumpsurface":
             guard let target else { return SSTPResponse(statusCode: 503, reason: "Service Unavailable") }

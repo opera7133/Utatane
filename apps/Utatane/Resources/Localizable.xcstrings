@@ -6845,6 +6845,64 @@
         }
       }
     },
+    "サーフェスの見切れをゴーストに通知" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify ghosts when surfaces go offscreen"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서피스가 화면을 벗어나면 고스트에 알림"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表面超出屏幕时通知 Ghost"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表面超出螢幕時通知 Ghost"
+          }
+        }
+      }
+    },
+    "サーフェスの重なりをゴーストに通知" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify ghosts when surfaces overlap"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서피스가 겹치면 고스트에 알림"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表面重叠时通知 Ghost"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表面重疊時通知 Ghost"
+          }
+        }
+      }
+    },
     "シェル" : {
       "extractionState" : "manual",
       "localizations" : {

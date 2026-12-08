@@ -4,8 +4,8 @@
 
 基準: [SHIORI Eventリスト](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html)
 
-UKADOC掲載イベント数: 310
-調査結果: ✅ 255 / 🟡 46 / ❌ 2 / ➖ 7
+UKADOC掲載イベント数: 311
+調査結果: ✅ 256 / 🟡 46 / ❌ 2 / ➖ 7
 
 ## 判定
 
@@ -337,10 +337,13 @@ UKADOC掲載イベント数: 310
 
 | イベント | 状況 | Utataneの挙動・差分 |
 | --- | --- | --- |
-| [`OnOverlap`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOverlap) | ✅ | 同一ゴースト内の表示中サーフェス同士の重なり状態が変化した時、現在と直前のscope組を通知 |
-| [`OnOtherOverlap`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOtherOverlap) | ✅ | 呼び出しゴーストを含む全表示サーフェスの重なり状態が変化した時、現在と直前のSakura名/scope組を通知 |
-| [`OnOffscreen`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOffscreen) | ✅ | サーフェスが全画面の作業領域内に収まるかを1秒ごとに確認し、状態変化時に現在と直前のscope一覧を通知 |
-| [`OnOtherOffscreen`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOtherOffscreen) | ✅ | 呼び出しゴーストを含む見切れ状態の変化時、現在と直前のSakura名/scope一覧を通知 |
+| [`OnMoveComplete`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnMoveComplete) | ✅ | ID付きの移動の結果、終了位置、残りの移動量、経過時間を通知。IDがOnで始まる場合はそのIDをイベント名に使う。同期移動はNOTIFYの処理後にスクリプトを再開し、非同期移動はGETの応答を再生する |
+| [`OnOverlap`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOverlap) | ✅ | 同一ゴースト内の重なりの変化時に現在と直前のscope組、関与する移動中のscopeと移動IDを通知 |
+| [`OnOtherOverlap`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOtherOverlap) | ✅ | 呼び出しゴーストを含む重なりの変化時に現在と直前のSakura名/scope組、関与する移動中のSakura名/scopeと受信側ゴーストの移動IDを通知 |
+| [`OnOffscreen`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOffscreen) | ✅ | 画面の作業領域からの見切れが変化した時に現在と直前のscope一覧、関与する移動中のscopeと移動IDを通知 |
+| [`OnOtherOffscreen`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnOtherOffscreen) | ✅ | 呼び出しゴーストを含む見切れの変化時に現在と直前のSakura名/scope一覧、関与する移動中のSakura名/scopeと受信側ゴーストの移動IDを通知 |
+
+SakuraScriptによる時間指定の移動中は約100ミリ秒ごとと移動終了時、通常は1秒ごとに重なりと見切れを判定します。一般設定の「ウィンドウ表示」で通知を制御できます。`--option=force-overlap-events` を指定した移動中は、そのゴーストへの通知を有効にします。
 
 ## ネットワーク状態イベント
 

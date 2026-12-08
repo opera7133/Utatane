@@ -1124,6 +1124,11 @@ final class CalledGhostRuntime {
             _ = try? await self?.eventDelivery.handle(event: .notification(id: id, references:
                 Dictionary(uniqueKeysWithValues: arguments.enumerated().map { ($0.offset, $0.element) })))
         }
+        player.onAsynchronousMoveComplete = { [weak self] id, arguments in
+            self?.send(.shiori(id: id, references: Dictionary(
+                uniqueKeysWithValues: arguments.enumerated().map { ($0.offset, $0.element) }
+            )))
+        }
         player.onEmbeddedEvent = { [weak self] id, arguments in
             guard let self else { return nil }
             return try? await eventDelivery.handle(event: .shiori(
