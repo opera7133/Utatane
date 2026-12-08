@@ -14,6 +14,8 @@ public actor GhostSession {
     private let logStore: AppLogStore?
     private let ghostName: String?
     private let requestStatus: @Sendable () async -> String
+    private let onNotificationScript: @Sendable (SakuraScript) async -> Void
+    private var personalityGeneration = 0
     public private(set) var state: State = .inactive
 
     public init(
@@ -22,7 +24,8 @@ public actor GhostSession {
         variableStore: GhostVariableStore? = nil,
         logStore: AppLogStore? = nil,
         ghostName: String? = nil,
-        requestStatus: @escaping @Sendable () async -> String = { "" }
+        requestStatus: @escaping @Sendable () async -> String = { "" },
+        onNotificationScript: @escaping @Sendable (SakuraScript) async -> Void = { _ in }
     ) {
         self.personalityEngine = personalityEngine
         self.scriptTranslators = scriptTranslators
@@ -30,6 +33,7 @@ public actor GhostSession {
         self.logStore = logStore
         self.ghostName = ghostName
         self.requestStatus = requestStatus
+        self.onNotificationScript = onNotificationScript
     }
 
     public func start(event: GhostEvent = .boot) async throws -> SakuraScript? {
@@ -52,16 +56,28 @@ public actor GhostSession {
     }
 
     public func response(for event: GhostEvent) async throws -> PersonalityResponse? {
-        guard state == .running, let personalityEngine else { return nil }
+        guard state == .running else { return nil }
+        return try await requestResponse(for: event)
+    }
+
+    private func requestResponse(for event: GhostEvent) async throws -> PersonalityResponse? {
+        guard let personalityEngine else { return nil }
+        let generation = personalityGeneration
         await personalityEngine.updateRequestStatus(requestStatus())
+        guard generation == personalityGeneration else { return nil }
         logRequest(event)
         do {
             let rawResponse = try await personalityEngine.response(for: event)
-            let response = PersonalityResponse(script: rawResponse.script.map(translate), references: rawResponse.references)
-            logResponse(event: event, response: response)
+            guard generation == personalityGeneration else { return nil }
+            if let script = rawResponse.notificationScript {
+                await onNotificationScript(script)
+            }
             if case .notification = event {
+                logResponse(event: event, response: rawResponse)
                 return nil
             }
+            let response = PersonalityResponse(script: rawResponse.script.map(translate), references: rawResponse.references)
+            logResponse(event: event, response: response)
             return response
         } catch {
             logError(event: event, error: error)
@@ -72,6 +88,7 @@ public actor GhostSession {
     public func stop(reason: GhostStopReason = .close) async throws -> SakuraScript? {
         guard state == .running else { return nil }
         state = .stopped
+        personalityGeneration += 1
         defer { scriptTranslators.removeAll() }
         guard let personalityEngine else { return nil }
         if reason == .silent {
@@ -133,6 +150,7 @@ public actor GhostSession {
     public func shutdown() async {
         guard state == .running else { return }
         state = .stopped
+        personalityGeneration += 1
         scriptTranslators.removeAll()
         await personalityEngine?.shutdown()
         personalityEngine = nil
@@ -145,6 +163,7 @@ public actor GhostSession {
     public func unloadPersonalityEngine() async {
         guard state == .running, let personalityEngine else { return }
         self.personalityEngine = nil
+        personalityGeneration += 1
         await personalityEngine.shutdown()
     }
 
@@ -173,20 +192,7 @@ public actor GhostSession {
     }
 
     private func handleLogged(event: GhostEvent) async throws -> SakuraScript? {
-        guard let personalityEngine else { return nil }
-        await personalityEngine.updateRequestStatus(requestStatus())
-        logRequest(event)
-        do {
-            let script = try await personalityEngine.handle(event: event).map(translate)
-            logResponse(event: event, response: PersonalityResponse(script: script))
-            if case .notification = event {
-                return nil
-            }
-            return script
-        } catch {
-            logError(event: event, error: error)
-            throw error
-        }
+        try await requestResponse(for: event)?.script
     }
 
     private func logRequest(_ event: GhostEvent) {
@@ -205,6 +211,9 @@ public actor GhostSession {
         var detailLines = references
         if let script = response.script {
             detailLines.insert("Value: \(script.rawValue)", at: 0)
+        }
+        if let script = response.notificationScript {
+            detailLines.insert("ValueNotify: \(script.rawValue)", at: 0)
         }
         let details = detailLines.joined(separator: "\n")
         logStore?.debug(

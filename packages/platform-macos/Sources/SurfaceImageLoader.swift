@@ -147,7 +147,10 @@ struct SurfaceImageLoader {
     }
 
     private func compositeStatic(base: NSImage, layers: ArraySlice<CompositeLayer>) -> NSImage {
-        rasterizedImage(size: base.size) {
+        if let image = compositeBitmapLayers(base: base, layers: layers) {
+            return image
+        }
+        return rasterizedImage(size: base.size) {
             base.draw(in: NSRect(origin: .zero, size: base.size))
             for layer in layers {
                 layer.image.draw(in: NSRect(x: CGFloat(layer.x), y: base.size.height - CGFloat(layer.y) - layer.image.size.height,
@@ -155,6 +158,45 @@ struct SurfaceImageLoader {
                                  from: .zero, operation: layer.operation, fraction: 1)
             }
         }
+    }
+
+    private func compositeBitmapLayers(base: NSImage, layers: ArraySlice<CompositeLayer>) -> NSImage? {
+        guard let baseBitmap = bestBitmapRepresentation(in: base),
+              let source = baseBitmap.cgImage,
+              base.size == NSSize(width: source.width, height: source.height),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: source.width, height: source.height,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        context.draw(source, in: CGRect(origin: .zero, size: base.size))
+        var bitmaps: [ObjectIdentifier: CGImage] = [:]
+        for layer in layers {
+            let key = ObjectIdentifier(layer.image)
+            let bitmap: CGImage
+            if let cached = bitmaps[key] {
+                bitmap = cached
+            } else {
+                guard let image = bestBitmapRepresentation(in: layer.image)?.cgImage,
+                      layer.image.size == NSSize(width: image.width, height: image.height)
+                else { return nil }
+                bitmaps[key] = image
+                bitmap = image
+            }
+            let blendMode: CGBlendMode = switch layer.operation {
+            case .copy: .copy
+            case .destinationOver: .destinationOver
+            default: .normal
+            }
+            context.setBlendMode(blendMode)
+            context.draw(bitmap, in: CGRect(
+                x: layer.x, y: source.height - layer.y - bitmap.height,
+                width: bitmap.width, height: bitmap.height
+            ))
+        }
+        return context.makeImage().map { NSImage(cgImage: $0, size: base.size) }
     }
 
     func composite(

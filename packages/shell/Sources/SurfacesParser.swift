@@ -102,11 +102,10 @@ public struct SurfacesParser: Sendable {
                 switch currentBlock {
                 case let .surfaces(surfaceIDs, appendOnly):
                     for surfaceID in surfaceIDs where !appendOnly || builders[surfaceID] != nil {
-                        var builder = builders[surfaceID] ?? SurfaceBuilder(id: surfaceID)
-                        builder.collisionSort = fileCollisionSort ?? builder.collisionSort
-                        builder.animationSort = fileAnimationSort ?? builder.animationSort
-                        parseDirective(line, into: &builder)
-                        builders[surfaceID] = builder
+                        parseSurfaceDirective(
+                            line, collisionSort: fileCollisionSort, animationSort: fileAnimationSort,
+                            into: &builders[surfaceID, default: SurfaceBuilder(id: surfaceID)]
+                        )
                     }
                 case let .aliases(scope):
                     guard let (name, surfaceIDs) = parseAlias(line) else { continue }
@@ -148,6 +147,19 @@ public struct SurfacesParser: Sendable {
             cursorDefinitions: cursorDefinitions,
             tooltips: tooltips
         )
+    }
+
+    private func parseSurfaceDirective(
+        _ line: String, collisionSort: SurfaceSortOrder?, animationSort: SurfaceSortOrder?,
+        into builder: inout SurfaceBuilder
+    ) {
+        if let collisionSort {
+            builder.collisionSort = collisionSort
+        }
+        if let animationSort {
+            builder.animationSort = animationSort
+        }
+        parseDirective(line, into: &builder)
     }
 
     private func parseBlockHeader(_ line: String) -> Block? {

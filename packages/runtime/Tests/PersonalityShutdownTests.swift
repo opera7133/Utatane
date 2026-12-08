@@ -4,6 +4,42 @@ import UtataneRuntime
 import UtataneSakuraScript
 
 struct PersonalityShutdownTests {
+    private actor NotifyingEngine: PersonalityEngine {
+        func handle(event: GhostEvent) async throws -> SakuraScript? {
+            try await response(for: event).script
+        }
+
+        func response(for event: GhostEvent) async throws -> PersonalityResponse {
+            PersonalityResponse(
+                script: .init(rawValue: "dialogue"),
+                notificationScript: .init(rawValue: #"\![gamepad,keyassign,w,A]"#)
+            )
+        }
+    }
+
+    private actor Notifications {
+        var scripts: [SakuraScript] = []
+
+        func append(_ script: SakuraScript) {
+            scripts.append(script)
+        }
+    }
+
+    @Test
+    func `ValueNotify reaches the session callback before normal dialogue`() async throws {
+        let notifications = Notifications()
+        let session = GhostSession(
+            personalityEngine: NotifyingEngine(),
+            onNotificationScript: { await notifications.append($0) }
+        )
+        #expect(try await session.start(event: SHIORIEventFactory.initialize()) == nil)
+        #expect(await notifications.scripts.count == 1)
+        #expect(try await session.handle(event: .boot)?.rawValue == "dialogue")
+        #expect(await notifications.scripts.map(\.rawValue) == [
+            #"\![gamepad,keyassign,w,A]"#, #"\![gamepad,keyassign,w,A]"#
+        ])
+    }
+
     private actor Engine: PersonalityEngine {
         let fails: Bool
         var shutdowns = 0

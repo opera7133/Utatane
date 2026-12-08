@@ -131,6 +131,24 @@ func `source tracking follows embedded replies and restores the parent source`()
 }
 
 @Test @MainActor
+func `embedrestart replaces the script while keeping the playback scope`() async throws {
+    try await withPositionPlayer { player, _, balloon in
+        let first = #"\p[2]最初\![embedrestart,OnFrame,1]元の続き"#
+        let next = #"次\![embedrestart,OnFrame,2]前のフレームの続き"#
+        let last = #"最後\x"#
+        var calls: [[String]] = []
+        player.onEmbeddedEvent = { id, arguments in
+            #expect(id == "OnFrame")
+            calls.append(arguments)
+            return SakuraScript(rawValue: calls.count == 1 ? next : last)
+        }
+        player.play(SakuraScript(rawValue: first), balloon: balloon, characterDelayMilliseconds: 0)
+        try await requireEventually { player.playbackPosition == .init(script: last, scope: 2, characterOffset: last.count) }
+        #expect(calls == [["1"], ["2"]])
+    }
+}
+
+@Test @MainActor
 func `SSTP break uses the playing script and queue cancels on replacement`() async throws {
     try await withPositionPlayer { player, _, balloon in
         let first = #"\1一つ目\x"#

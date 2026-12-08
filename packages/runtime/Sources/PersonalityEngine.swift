@@ -4,10 +4,12 @@ import UtataneSakuraScript
 public struct PersonalityResponse: Sendable, Equatable {
     public let script: SakuraScript?
     public let references: [Int: String]
+    public let notificationScript: SakuraScript?
 
-    public init(script: SakuraScript?, references: [Int: String] = [:]) {
+    public init(script: SakuraScript?, references: [Int: String] = [:], notificationScript: SakuraScript? = nil) {
         self.script = script
         self.references = references
+        self.notificationScript = notificationScript
     }
 }
 

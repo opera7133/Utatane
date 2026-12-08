@@ -699,6 +699,11 @@ func `parses sound commands`() {
         .sound(.resume),
         .sound(.stop)
     ])
+    #expect(SakuraScriptParser().parse(#"\![sound,pause,sound\effect.wav]\![sound,resume,music.wav]\![sound,stop,music.wav]"#) == [
+        .sound(.pause(file: #"sound\effect.wav"#)),
+        .sound(.resume(file: "music.wav")),
+        .sound(.stop(file: "music.wav"))
+    ])
 }
 
 @Test
@@ -737,8 +742,9 @@ func `preserves direct scripts in regular and ranged choices`() {
 
 @Test
 func `parses embedded SHIORI events`() {
-    #expect(SakuraScriptParser().parse(#"\![embed,OnCallSurface,5]"#) == [
-        .embeddedEvent(id: "OnCallSurface", arguments: ["5"])
+    #expect(SakuraScriptParser().parse(#"\![embed,OnCallSurface,5]\![embedrestart,OnFrame,1]"#) == [
+        .embeddedEvent(id: "OnCallSurface", arguments: ["5"]),
+        .restartingEmbeddedEvent(id: "OnFrame", arguments: ["1"])
     ])
 }
 

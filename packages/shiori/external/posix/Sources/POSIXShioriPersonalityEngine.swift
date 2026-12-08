@@ -58,6 +58,9 @@ public actor POSIXShioriPersonalityEngine: PersonalityEngine {
             throw POSIXShioriError.requestFailed
         }
         let script = response.value.flatMap { $0.isEmpty ? nil : SakuraScript(rawValue: $0) }
-        return PersonalityResponse(script: script, references: response.referenceValues)
+        return PersonalityResponse(
+            script: script, references: response.referenceValues,
+            notificationScript: response.notificationScriptValue.map(SakuraScript.init(rawValue:))
+        )
     }
 }

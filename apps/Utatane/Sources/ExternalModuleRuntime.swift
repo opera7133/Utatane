@@ -117,7 +117,10 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             throw ExternalModuleRuntimeError.requestFailed(response.statusCode)
         }
         let script = response.playableScriptValue.map(SakuraScript.init(rawValue:))
-        return PersonalityResponse(script: script, references: response.referenceValues)
+        return PersonalityResponse(
+            script: script, references: response.referenceValues,
+            notificationScript: response.notificationScriptValue.map(SakuraScript.init(rawValue:))
+        )
     }
 }
 

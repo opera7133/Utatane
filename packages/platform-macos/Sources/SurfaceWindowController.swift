@@ -96,6 +96,9 @@ public final class SurfaceWindowController {
         for character in characters.values {
             character.setRenderingBatched(false)
         }
+        for character in characters.values {
+            character.startPresentedOverlayTimers()
+        }
     }
 
     private var enabledBindGroups: [Int: Set<Int>] = [:]
@@ -856,14 +859,18 @@ public final class SurfaceWindowController {
         }
         guard let character = characters[scope], let currentFrame = character.windowFrame else { return }
         let targetOrigin: NSPoint
+        let anchorsToScope: Bool
         if options.isEmpty {
             // Native callers use presentation coordinates directly.
             targetOrigin = NSPoint(x: x.map(CGFloat.init) ?? currentFrame.minX,
                                    y: y.map(CGFloat.init) ?? currentFrame.minY)
+            anchorsToScope = false
         } else {
-            guard let origin = scriptMoveOrigin(scope: scope, x: x, y: y, options: options) else { return }
-            targetOrigin = origin
+            guard let move = scriptMoveOrigin(scope: scope, x: x, y: y, options: options) else { return }
+            targetOrigin = move.origin
+            anchorsToScope = move.anchorsToScope
         }
+        character.setScriptRelativePlacement(anchorsToScope)
 
         let ignoresSticky = options.contains { $0.lowercased() == "--option=ignore-sticky-window" }
         let scopes = ignoresSticky ? Set([scope]) : stickyMoveScopes(for: scope)
@@ -937,7 +944,7 @@ public final class SurfaceWindowController {
         Set(scriptMoves.keys)
     }
 
-    private func scriptMoveOrigin(scope: Int, x: Int?, y: Int?, options: [String]) -> NSPoint? {
+    private func scriptMoveOrigin(scope: Int, x: Int?, y: Int?, options: [String]) -> (origin: NSPoint, anchorsToScope: Bool)? {
         guard let character = characters[scope], let frame = character.windowFrame else { return nil }
         let positional = options.filter { !$0.hasPrefix("--") }
         func option(_ name: String, position: Int) -> String? {
@@ -990,10 +997,11 @@ public final class SurfaceWindowController {
         guard let origin = anchor(option("base-offset", position: 4) ?? "left.top", in: baseFrame, base: basePoint),
               let moving = anchor(option("move-offset", position: 5) ?? "left.top", in: frame, base: character.basePositionOffset)
         else { return nil }
-        return NSPoint(
+        let targetOrigin = NSPoint(
             x: x.map { origin.x + CGFloat($0) - (moving.x - frame.minX) } ?? frame.minX,
             y: y.map { origin.y - CGFloat($0) - (moving.y - frame.minY) } ?? frame.minY
         )
+        return (targetOrigin, Int(base).map { $0 != scope } ?? false)
     }
 
     public func setFixedPosition(x: Int, y: Int, scope: Int) async {
@@ -1401,12 +1409,21 @@ private final class CharacterSurfaceController {
     }
 
     private var animationsByID: [Int: SurfaceAnimation] = [:]
+    private var animationIndexByID: [Int: Int] = [:]
+    private var preservesDuplicateAnimationIDs = false
     private var exclusiveAnimations: [SurfaceAnimation] = []
+    private var initialAnimationCandidates: [SurfaceAnimation] = []
 
     private func rebuildAnimationIndex() {
         let animations = currentSurfaceDefinition?.animations ?? []
         animationsByID = Dictionary(animations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        animationIndexByID = Dictionary(animations.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        preservesDuplicateAnimationIDs = animations.count != animationIndexByID.count
         exclusiveAnimations = animations.filter { isExclusive($0) }
+        initialAnimationCandidates = animations.filter {
+            let interval = ($0.interval ?? "").lowercased()
+            return interval.contains("bind") || interval.contains("runonce")
+        }
     }
 
     private var surfaceBaseImage: NSImage?
@@ -1455,6 +1472,12 @@ private final class CharacterSurfaceController {
     private var nextAnimationGeneration: UInt64 = 0
     private var animationOwners: [Int: String] = [:]
     private var activeAnimationFrames: [Int: ActiveAnimationFrame] = [:]
+    private var pendingOverlayDelays: [Int: Duration] = [:]
+    private var overlayDeadlines: [Int: Duration] = [:]
+    private var pausedOverlayDelays: [Int: Duration] = [:]
+    private var overlayWaiters: [Int: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    private var overlayTimer: Task<Void, Never>?
+    private var overlayTimerDeadline: Duration?
     private var animationBaseExclusions: [Int: Set<Int>] = [:]
     private var activeAnimationScales: [Int: (x: CGFloat, y: CGFloat)] = [:]
     private var activeAnimationPatternOrders: [Int: Int] = [:]
@@ -1611,7 +1634,7 @@ private final class CharacterSurfaceController {
     }
 
     var runningAnimationIDs: [Int] {
-        animationTasks.keys.sorted()
+        Set(animationTasks.keys).union(timedOverlayIDs).sorted()
     }
 
     var currentSurfaceID: Int? {
@@ -1690,6 +1713,7 @@ private final class CharacterSurfaceController {
     }
 
     func show(shell: ShellDefinition, surfaceID: Int) throws {
+        setScriptRelativePlacement(false)
         pendingSurfaceView = nil
         needsViewPresentation = false
         cancelAllAnimations()
@@ -1850,7 +1874,9 @@ private final class CharacterSurfaceController {
     }
 
     func playAnimation(id: Int, minimumFrameDurationMilliseconds: Int = 0) {
-        if applyInstantPersistentAnimation(id: id) {
+        if applyInstantPersistentAnimation(id: id)
+            || (minimumFrameDurationMilliseconds == 0 && applyTimedOverlay(id: id))
+        {
             return
         }
         _ = startAnimation(
@@ -1862,7 +1888,7 @@ private final class CharacterSurfaceController {
     func playAnimation(identifier: String, owner: String? = nil) {
         guard let id = animationID(for: identifier) else { return }
         playAnimation(id: id)
-        if animationTasks[id] != nil {
+        if animationTasks[id] != nil || hasTimedOverlay(id) {
             animationOwners[id] = owner
         }
     }
@@ -1871,6 +1897,7 @@ private final class CharacterSurfaceController {
         let ids = animationOwners.keys.filter { animationOwners[$0] == owner }
         guard !ids.isEmpty else { return }
         for id in ids {
+            removeTimedOverlay(id)
             animationTasks[id]?.cancel()
             animationTasks[id] = nil
             animationGenerations[id] = nil
@@ -1937,6 +1964,10 @@ private final class CharacterSurfaceController {
     }
 
     func playAnimationAndWait(id: Int, minimumFrameDurationMilliseconds: Int = 0) async {
+        if minimumFrameDurationMilliseconds == 0, applyTimedOverlay(id: id) {
+            await waitForAnimation(id: id)
+            return
+        }
         let previousTask = animationTasks[id]
         previousTask?.cancel()
         await previousTask?.value
@@ -1950,20 +1981,56 @@ private final class CharacterSurfaceController {
     func stopAnimation(id: Int) {
         animationTasks[id]?.cancel()
         animationOwners[id] = nil
+        if removeTimedOverlay(id) {
+            scheduleAnimationRedraw()
+        }
+        if persistentAnimationLayers.removeValue(forKey: id) != nil {
+            needsBaseComposition = true
+            scheduleAnimationRedraw()
+        }
     }
 
     func pauseAnimation(id: Int) {
+        if let remaining = pendingOverlayDelays.removeValue(forKey: id) {
+            pausedOverlayDelays[id] = remaining
+            return
+        }
+        if let deadline = overlayDeadlines.removeValue(forKey: id) {
+            pausedOverlayDelays[id] = max(.zero, deadline - animationClock.elapsed)
+            return
+        }
         guard animationTasks[id] != nil else { return }
         pausedAnimationIDs.insert(id)
         animationFrameClocks[id]?.setSuspended(true)
     }
 
     func resumeAnimation(id: Int) {
+        if let remaining = pausedOverlayDelays.removeValue(forKey: id) {
+            startOverlayTimer(id: id, delay: remaining)
+            return
+        }
         pausedAnimationIDs.remove(id)
         animationFrameClocks[id]?.setSuspended(animationClock.isSuspended)
     }
 
     func waitForAnimation(id: Int) async {
+        if hasTimedOverlay(id) {
+            let waiter = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        overlayWaiters[id, default: [:]][waiter] = continuation
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.overlayWaiters[id]?.removeValue(forKey: waiter)?.resume()
+                }
+            }
+            return
+        }
         let task = animationTasks[id]
         await task?.value
     }
@@ -2082,7 +2149,7 @@ private final class CharacterSurfaceController {
 
     func hasAnimation(_ identifier: String) -> Bool {
         guard let id = animationID(for: identifier) else { return false }
-        return currentSurfaceDefinition?.animations.contains { $0.id == id } ?? false
+        return animationsByID[id] != nil
     }
 
     private func animationID(for identifier: String) -> Int? {
@@ -2102,10 +2169,16 @@ private final class CharacterSurfaceController {
             return nil
         }
         guard !isBlockedByExclusiveAnimation(id) else { return nil }
+        _ = removeTimedOverlay(id)
         if isExclusive(animation) {
             for activeID in animationTasks.keys where activeID != id {
                 guard animation.exclusiveAnimationIDs?.contains(activeID) ?? true else { continue }
                 animationTasks[activeID]?.cancel()
+            }
+            for activeID in timedOverlayIDs
+                where animation.exclusiveAnimationIDs?.contains(activeID) ?? true
+            {
+                _ = removeTimedOverlay(activeID)
             }
         }
         animationTasks[id]?.cancel()
@@ -2279,10 +2352,110 @@ private final class CharacterSurfaceController {
         return true
     }
 
+    /// An immediate overlay followed by a delayed clear needs only one timer per surface.
+    private func applyTimedOverlay(id: Int) -> Bool {
+        guard let shell, let animation = animationsByID[id],
+              animation.interval == "never", animation.options.isEmpty,
+              animationTasks[id] == nil, !isBlockedByExclusiveAnimation(id),
+              animation.patterns.count == 2
+        else { return false }
+        let visible = animation.patterns[0]
+        let clear = animation.patterns[1]
+        guard visible.method == "overlay", visible.surfaceID >= 0, visible.waitMilliseconds == 0,
+              clear.method == "overlay", clear.surfaceID == -1, clear.waitMilliseconds > 0,
+              let overlay = try? renderLayer(surfaceID: visible.surfaceID, shell: shell, visited: [])
+        else { return false }
+        let offset = animationOffsets[id] ?? SurfacePoint(x: 0, y: 0)
+        activeAnimationFrames[id] = .overlay(PersistentAnimationLayer(
+            image: overlay, x: visible.x + offset.x, y: visible.y + offset.y,
+            operation: .sourceOver, clipsToBaseAlpha: false
+        ))
+        activeAnimationPatternOrders[id] = visible.order
+        pausedOverlayDelays[id] = nil
+        startOverlayTimer(id: id, delay: .milliseconds(clear.waitMilliseconds))
+        scheduleAnimationRedraw()
+        return true
+    }
+
+    private func startOverlayTimer(id: Int, delay: Duration) {
+        if isRenderingBatched {
+            overlayDeadlines[id] = nil
+            pendingOverlayDelays[id] = delay
+            return
+        }
+        let deadline = animationClock.elapsed + delay
+        overlayDeadlines[id] = deadline
+        scheduleOverlayExpiry(at: deadline)
+    }
+
+    func startPresentedOverlayTimers() {
+        guard !pendingOverlayDelays.isEmpty else { return }
+        let now = animationClock.elapsed
+        for (id, delay) in pendingOverlayDelays {
+            overlayDeadlines[id] = now + delay
+        }
+        pendingOverlayDelays.removeAll(keepingCapacity: true)
+        if let nextDeadline = overlayDeadlines.values.min() {
+            scheduleOverlayExpiry(at: nextDeadline)
+        }
+    }
+
+    private func hasTimedOverlay(_ id: Int) -> Bool {
+        overlayDeadlines[id] != nil || pendingOverlayDelays[id] != nil || pausedOverlayDelays[id] != nil
+    }
+
+    private var timedOverlayIDs: Set<Int> {
+        Set(overlayDeadlines.keys).union(pendingOverlayDelays.keys).union(pausedOverlayDelays.keys)
+    }
+
+    private func scheduleOverlayExpiry(at deadline: Duration) {
+        guard overlayTimerDeadline.map({ deadline < $0 }) ?? true
+        else { return }
+        overlayTimer?.cancel()
+        overlayTimerDeadline = deadline
+        overlayTimer = Task { [weak self] in
+            guard let self, await animationClock.sleep(until: deadline), !Task.isCancelled else { return }
+            overlayTimer = nil
+            overlayTimerDeadline = nil
+            let now = animationClock.elapsed
+            let expired = overlayDeadlines.compactMap { $0.value <= now ? $0.key : nil }
+            for id in expired {
+                _ = removeTimedOverlay(id)
+            }
+            if !expired.isEmpty {
+                scheduleAnimationRedraw()
+            }
+            if let nextDeadline = overlayDeadlines.values.min() {
+                scheduleOverlayExpiry(at: nextDeadline)
+            }
+        }
+    }
+
+    @discardableResult
+    private func removeTimedOverlay(_ id: Int) -> Bool {
+        let deadline = overlayDeadlines.removeValue(forKey: id)
+        let pending = pendingOverlayDelays.removeValue(forKey: id)
+        let paused = pausedOverlayDelays.removeValue(forKey: id)
+        guard deadline != nil || pending != nil || paused != nil else { return false }
+        animationOwners[id] = nil
+        activeAnimationFrames[id] = nil
+        activeAnimationPatternOrders[id] = nil
+        for waiter in overlayWaiters.removeValue(forKey: id)?.values ?? [:].values {
+            waiter.resume()
+        }
+        return true
+    }
+
     private func composePersistentLayers() {
         guard let surfaceBaseImage else { return }
-        let order = currentSurfaceDefinition?.animations.map(\.id) ?? []
-        baseImage = imageLoader.composite(base: surfaceBaseImage, layers: order.reversed().compactMap { animationID in
+        let order = if preservesDuplicateAnimationIDs {
+            Array((currentSurfaceDefinition?.animations.map(\.id) ?? []).reversed())
+        } else {
+            persistentAnimationLayers.keys.filter { animationIndexByID[$0] != nil }.sorted {
+                animationIndexByID[$0, default: 0] > animationIndexByID[$1, default: 0]
+            }
+        }
+        baseImage = imageLoader.composite(base: surfaceBaseImage, layers: order.compactMap { animationID in
             guard let layer = persistentAnimationLayers[animationID] else { return nil }
             return SurfaceImageLoader.CompositeLayer(image: layer.image, x: layer.x, y: layer.y,
                                                      operation: layer.operation, clipsToBaseAlpha: layer.clipsToBaseAlpha)
@@ -2305,6 +2478,12 @@ private final class CharacterSurfaceController {
     }
 
     private func cancelAllAnimations() {
+        overlayTimer?.cancel()
+        overlayTimer = nil
+        overlayTimerDeadline = nil
+        for id in timedOverlayIDs {
+            removeTimedOverlay(id)
+        }
         rawAnimationBase = nil
         pendingAnimationRedraw?.cancel()
         pendingAnimationRedraw = nil
@@ -2359,12 +2538,19 @@ private final class CharacterSurfaceController {
             composePersistentLayers()
         }
         guard let shell, let baseSurfaceID, let baseImage else { return }
+        if activeAnimationFrames.isEmpty, scriptAnimationLayers.isEmpty,
+           scriptBaseImage == nil, scriptTranslation.x == 0, scriptTranslation.y == 0
+        {
+            imageView?.collisions = effectiveCollisions(for: currentSurfaceDefinition, shell: shell)
+            setAnimationImage(baseImage)
+            return
+        }
         let excludedAnimationIDs = animationBaseExclusions.values.reduce(into: Set<Int>()) {
             $0.formUnion($1)
         }
         let animations = currentSurfaceDefinition?.animations ?? []
         let enabled = shell.effectiveBindGroups(scope: scope, enabled: enabledBindGroups)
-        let initialIDs = Set(animations.filter { animation in
+        let initialIDs = Set(initialAnimationCandidates.filter { animation in
             let interval = (animation.interval ?? "").lowercased()
             return interval.contains("bind") ? enabled.contains(animation.id) : interval.contains("runonce")
         }.map(\.id))
@@ -2405,7 +2591,14 @@ private final class CharacterSurfaceController {
             result = imageLoader.composite(base: result, layers: layers)
             layers.removeAll(keepingCapacity: true)
         }
-        for animation in animations.reversed() {
+        let activeAnimations = if interleavesPersistentLayers || preservesDuplicateAnimationIDs {
+            Array(animations.reversed())
+        } else {
+            activeAnimationFrames.keys.sorted {
+                animationIndexByID[$0, default: 0] > animationIndexByID[$1, default: 0]
+            }.compactMap { animationsByID[$0] }
+        }
+        for animation in activeAnimations {
             let retainedFrame = interleavesPersistentLayers ? persistentAnimationLayers[animation.id].map(ActiveAnimationFrame.overlay) : nil
             guard let frame = activeAnimationFrames[animation.id] ?? retainedFrame else {
                 if interleavesPersistentLayers, initialIDs.contains(animation.id), !excludedAnimationIDs.contains(animation.id) {
@@ -2435,9 +2628,8 @@ private final class CharacterSurfaceController {
             }
         }
         flushLayers()
-        let activeIDs = Set(activeAnimationFrames.keys)
-        let collisions = animations
-            .filter { activeIDs.contains($0.id) }
+        let collisions = activeAnimations.reversed()
+            .filter { activeAnimationFrames[$0.id] != nil }
             .flatMap(\.collisions)
         imageView?.collisions = effectiveCollisions(for: currentSurfaceDefinition, shell: shell) + collisions
         setAnimationImage(result)
@@ -2640,6 +2832,14 @@ private final class CharacterSurfaceController {
         applyPlacementConstraints()
     }
 
+    private var hasScriptRelativePlacement = false
+
+    func setScriptRelativePlacement(_ relative: Bool) {
+        guard hasScriptRelativePlacement != relative else { return }
+        hasScriptRelativePlacement = relative
+        applyPlacementConstraints()
+    }
+
     private func applyPlacementConstraints() {
         imageView?.locksHorizontalMovement = isFollowingWindow || [.left, .right].contains(desktopAlignment)
         imageView?.locksVerticalMovement = isFollowingWindow || locksToDesktopBottom
@@ -2651,7 +2851,7 @@ private final class CharacterSurfaceController {
     }
 
     private var effectiveDesktopEdge: FloatingWindowPlacementPolicy.Edge? {
-        if isFollowingWindow {
+        if isFollowingWindow || (hasScriptRelativePlacement && desktopAlignment == .free) {
             return nil
         }
         if locksToDesktopBottom {
@@ -3622,6 +3822,7 @@ private final class CharacterSurfaceController {
     private func effectiveCollisions(for definition: SurfaceDefinition?, shell: ShellDefinition) -> [SurfaceCollision] {
         guard let definition else { return [] }
         let enabled = shell.effectiveBindGroups(scope: scope, enabled: enabledBindGroups)
+        guard !enabled.isEmpty else { return definition.collisions }
         let bound = definition.animations.filter {
             ($0.interval ?? "").lowercased().split(separator: "+").contains("bind")
                 && (enabled.contains($0.id) || enabled.contains($0.id - 1))

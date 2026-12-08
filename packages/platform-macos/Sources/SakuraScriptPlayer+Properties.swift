@@ -26,6 +26,11 @@ public extension SakuraScriptPlayer {
         }
         guard let (scope, field) = Self.scopeProperty(key) else { return nil }
         switch field {
+        case "rect":
+            guard let frame = surfaceWindowController.windowFrame(for: scope),
+                  let top = geometryProvider.mainScreen?.frame.maxY
+            else { return nil }
+            return "\(Int(frame.minX)),\(Int(top - frame.maxY)),\(Int(frame.maxX)),\(Int(top - frame.minY))"
         case "surface.num": return surfaceWindowController.surfaceID(for: scope).map(String.init)
         case "animation.num": return surfaceWindowController.runningAnimationIDs(for: scope).map(String.init).joined(separator: ",")
         case "seriko.defaultsurface": return surfaceWindowController.defaultSurfaceID(for: scope).map(String.init)

@@ -72,6 +72,38 @@ func `moveasync cancel from a later script stops only the current scope and rese
 }
 
 @Test @MainActor
+func `a dynamically created free surface can attach above a bottom locked scope`() async throws {
+    let (defaults, positions) = makePositionStore()
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try makePNG(width: 80, height: 20).write(to: root.appending(path: "surface0.png"))
+    try makePNG(width: 20, height: 10).write(to: root.appending(path: "surface1.png"))
+    try "seriko.alignmenttodesktop,free\n".write(to: root.appending(path: "descript.txt"), atomically: true, encoding: .utf8)
+    let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let geometry = MutablePresentationGeometryProvider(screens: [
+        .init(frame: bounds, visibleFrame: bounds, bitsPerPixel: 32, scale: 1, isPrimary: true)
+    ])
+    let surfaces = SurfaceWindowController(positionStore: positions, geometryProvider: geometry)
+    surfaces.setPlacement(locksToDesktopBottom: true, keepsOnScreen: true)
+    try surfaces.show(shell: ShellLoader().load(from: root), defaultSurfaceIDs: [1: 0])
+    let player = SakuraScriptPlayer(surfaceWindowController: surfaces, balloonWindowController: BalloonWindowController(),
+                                    geometryProvider: geometry)
+    defer { surfaces.resetContent() }
+    await player.playAndWait(
+        .init(rawValue: #"\p[57]\s[1]\![move,--X=0,--Y=0,--base=1,--base-offset=right.top,--move-offset=right.bottom,--time=0]\e"#),
+        balloon: makeBalloon(directory: root)
+    )
+    let bar = try #require(surfaces.windowFrame(for: 1))
+    let tile = try #require(surfaces.windowFrame(for: 57))
+    #expect(bar.minY == 0)
+    #expect(tile.minY == bar.maxY)
+    #expect(tile.maxX == bar.maxX)
+    #expect(player.runtimePropertyValue(for: "currentghost.scope(57).rect") == "\(Int(tile.minX)),570,\(Int(tile.maxX)),580")
+}
+
+@Test @MainActor
 func `script movement aligns panels to a scope and converts top left coordinates`() async throws {
     let (defaults, positions) = makePositionStore()
     defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }

@@ -429,7 +429,8 @@ public final class BalloonWindowController {
         scope: Int = 0,
         speaker: BalloonSpeaker = .sakura,
         style: Int = 0,
-        near surfaceFrame: NSRect
+        near surfaceFrame: NSRect,
+        surfaceOffset: NSPoint = .zero
     ) throws {
         let effectiveBalloon = balloonLoader.effectiveDefinition(for: balloon, speaker: speaker, style: style)
         let imageURL = try balloonLoader.imageURL(speaker: speaker, style: style, in: effectiveBalloon)
@@ -470,6 +471,7 @@ public final class BalloonWindowController {
         )
         let existingPresentation = presentations[scope]
         let existingPositionedImages = existingPresentation?.positionedImages ?? []
+        let existingBlockFrame = existingPresentation?.style == style ? existingPresentation?.contentView.blockFrame : nil
         let contentView = BalloonContentView(
             frame: NSRect(origin: .zero, size: scaledSize),
             image: image,
@@ -508,12 +510,13 @@ public final class BalloonWindowController {
         contentView.setOnlineMode(onlineModeScopes.contains(scope))
         contentView.setSSTPMessage(sstpMessageByScope[scope])
         contentView.setPositionedImages(existingPositionedImages)
+        contentView.setBlockFrame(existingBlockFrame)
 
         let item = existingPresentation?.item ?? makePresentationItem(scope: scope)
         item.contentView = contentView
         item.setContentSize(scaledSize)
         configureDragging(contentView, item: item)
-        place(item, near: surfaceFrame, scope: scope, balloon: effectiveBalloon)
+        place(item, near: surfaceFrame, surfaceOffset: surfaceOffset, scope: scope, balloon: effectiveBalloon)
         // Migrate legacy absolute positions once. New drags are stored separately
         // from the script/shell offset so subsequent layout changes preserve them.
         if positionStore.balloonDragOffset(scope: scope, coordinateSpace: geometryProvider.coordinateSpace) == nil,
@@ -524,7 +527,7 @@ public final class BalloonWindowController {
         {
             positionStore.saveBalloonDragOffset(NSPoint(x: restored.x - base.x, y: restored.y - base.y),
                                                 scope: scope, coordinateSpace: geometryProvider.coordinateSpace)
-            place(item, near: surfaceFrame, scope: scope, balloon: effectiveBalloon)
+            place(item, near: surfaceFrame, surfaceOffset: surfaceOffset, scope: scope, balloon: effectiveBalloon)
         }
         item.show(activating: true)
         item.alphaValue = presentationHidden ? 0 : 1
@@ -534,7 +537,8 @@ public final class BalloonWindowController {
             balloon: effectiveBalloon,
             speaker: speaker,
             style: style,
-            surfaceFrame: surfaceFrame
+            surfaceFrame: surfaceFrame,
+            surfaceOffset: surfaceOffset
         )
         presentation.text = text
         presentation.positionedImages = existingPositionedImages
@@ -572,6 +576,36 @@ public final class BalloonWindowController {
             guard let presentation = presentations[targetScope] else { continue }
             presentation.positionedImages.removeAll()
             presentation.contentView.setPositionedImages([])
+        }
+    }
+
+    func hasBlockFrame(style: Int, scope: Int) -> Bool {
+        guard let presentation = presentations[scope] else { return false }
+        return presentation.style == style && presentation.contentView.blockFrame != nil && presentation.item.isVisible
+    }
+
+    func blockFrameCanvas(scope: Int) -> CGSize? {
+        guard let presentation = presentations[scope], !presentation.balloon.isVertical else { return nil }
+        return presentation.contentView.blockFrameCanvas
+    }
+
+    func showBlockFrame(_ frame: BalloonBlockFrame.Image, scope: Int) {
+        guard let presentation = presentations[scope] else { return }
+        if !presentation.text.isEmpty || !presentation.links.isEmpty
+            || !presentation.styles.isEmpty || !presentation.inlineImages.isEmpty
+        {
+            updateContent(text: "", links: [], styles: [], autoscroll: false, scope: scope)
+        }
+        if !presentation.positionedImages.isEmpty {
+            clearPositionedImages(scope: scope)
+        }
+        presentation.contentView.setBlockFrame(frame)
+    }
+
+    func clearBlockFrame(scope: Int? = nil) {
+        let scopes = scope.map { [$0] } ?? Array(presentations.keys)
+        for scope in scopes {
+            presentations[scope]?.contentView.setBlockFrame(nil)
         }
     }
 
@@ -642,7 +676,8 @@ public final class BalloonWindowController {
             scope: scope,
             speaker: presentation.speaker,
             style: style,
-            near: presentation.surfaceFrame
+            near: presentation.surfaceFrame,
+            surfaceOffset: presentation.surfaceOffset
         )
         updateContent(
             text: presentation.text,
@@ -724,10 +759,14 @@ public final class BalloonWindowController {
         isRelativeX: Bool = true,
         isRelativeY: Bool = true,
         near surfaceFrame: NSRect? = nil,
+        surfaceOffset: NSPoint? = nil,
         scope: Int
     ) {
         if let surfaceFrame {
             presentations[scope]?.surfaceFrame = surfaceFrame
+        }
+        if let surfaceOffset {
+            presentations[scope]?.surfaceOffset = surfaceOffset
         }
         offsetByScope[scope] = RuntimeOffset(
             point: NSPoint(x: x, y: y),
@@ -783,13 +822,13 @@ public final class BalloonWindowController {
     }
 
     public func resetWindowPositions() {
-        for (scope, presentation) in presentations {
+        for scope in presentations.keys {
             positionStore.remove(
                 for: .balloon,
                 scope: scope,
                 coordinateSpace: geometryProvider.coordinateSpace
             )
-            place(presentation.item, near: presentation.surfaceFrame, scope: scope, balloon: presentation.balloon)
+            reposition(scope: scope)
             positionStore.remove(
                 for: .balloon,
                 scope: scope,
@@ -835,6 +874,7 @@ public final class BalloonWindowController {
         place(
             presentation.item,
             near: presentation.surfaceFrame,
+            surfaceOffset: presentation.surfaceOffset,
             scope: scope,
             balloon: presentation.balloon
         )
@@ -870,6 +910,7 @@ public final class BalloonWindowController {
     private func place(
         _ item: any PresentationItem,
         near surfaceFrame: NSRect,
+        surfaceOffset: NSPoint,
         scope: Int,
         balloon: BalloonDefinition
     ) {
@@ -878,7 +919,9 @@ public final class BalloonWindowController {
             return
         }
 
-        let spacing: CGFloat = 8
+        let runtimeOffset = offsetByScope[scope]
+        let usesScriptPlacement = alignmentByScope[scope].map { $0 != .automatic } == true
+        let spacing: CGFloat = usesScriptPlacement ? 0 : 8
         let alignment = resolvedAlignment(for: surfaceFrame, balloon: balloon, scope: scope)
         var x: CGFloat
         var y: CGFloat
@@ -900,22 +943,17 @@ public final class BalloonWindowController {
             x = surfaceFrame.minX - item.frame.width - spacing
             y = surfaceFrame.maxY - item.frame.height
         }
-        let runtimeOffset = offsetByScope[scope]
         let shellOffset = effectiveShellOffset(scope: scope, alignment: alignment)
+        let xDirection: CGFloat = alignment == .right ? -1 : 1
         let balloonOffsetX: CGFloat = switch balloon.windowPositionX {
         case let .offset(value): CGFloat(value) * effectiveDisplayScale(scope: scope)
         case .center, .bottom: 0
         }
-        x += (runtimeOffset?.point.x ?? 0)
-            + (runtimeOffset?.isRelativeX == false ? 0 : shellOffset.x)
-        if alignment == .left {
-            x += balloonOffsetX
-        } else if alignment == .right {
-            x -= balloonOffsetX
-        }
+        x += (runtimeOffset?.point.x ?? 0) * xDirection
+            + (runtimeOffset?.isRelativeX == false ? 0 : shellOffset.x + surfaceOffset.x * xDirection + balloonOffsetX)
         y -= (runtimeOffset?.point.y ?? 0)
-            + (runtimeOffset?.isRelativeY == false ? 0 : shellOffset.y)
-            + CGFloat(balloon.windowPositionY) * effectiveDisplayScale(scope: scope)
+            + (runtimeOffset?.isRelativeY == false ? 0 : shellOffset.y + surfaceOffset.y
+                + CGFloat(balloon.windowPositionY) * effectiveDisplayScale(scope: scope))
         placementOriginByScope[scope] = NSPoint(x: x, y: y)
         let userOffset = positionStore.balloonDragOffset(scope: scope, coordinateSpace: geometryProvider.coordinateSpace) ?? .zero
         x += userOffset.x
@@ -991,7 +1029,8 @@ public final class BalloonWindowController {
                 presentation.isWaitingForClick,
                 presentation.item.isVisible,
                 presentation.inlineImages,
-                presentation.positionedImages
+                presentation.positionedImages,
+                presentation.surfaceOffset
             )
         }
         for snapshot in snapshots {
@@ -1001,7 +1040,8 @@ public final class BalloonWindowController {
                 scope: snapshot.0,
                 speaker: snapshot.2,
                 style: snapshot.3,
-                near: snapshot.4
+                near: snapshot.4,
+                surfaceOffset: snapshot.12
             )
             updateContent(
                 text: snapshot.5,
@@ -1042,6 +1082,7 @@ private final class BalloonPresentation {
     let speaker: BalloonSpeaker
     let style: Int
     var surfaceFrame: NSRect
+    var surfaceOffset: NSPoint
     var text: String
     var links: [BalloonTextLink] = []
     var styles: [BalloonTextStyleRun] = []
@@ -1055,7 +1096,8 @@ private final class BalloonPresentation {
         balloon: BalloonDefinition,
         speaker: BalloonSpeaker,
         style: Int,
-        surfaceFrame: NSRect
+        surfaceFrame: NSRect,
+        surfaceOffset: NSPoint
     ) {
         self.item = item
         self.contentView = contentView
@@ -1063,11 +1105,15 @@ private final class BalloonPresentation {
         self.speaker = speaker
         self.style = style
         self.surfaceFrame = surfaceFrame
+        self.surfaceOffset = surfaceOffset
         text = contentView.text
     }
 }
 
 private final class BalloonContentView: NSView {
+    private(set) var blockFrame: BalloonBlockFrame.Image?
+    private var blockFrameView: BalloonBlockFrameView?
+
     var text: String {
         get { textView.string }
         set { update(text: newValue, links: []) }
@@ -1189,6 +1235,35 @@ private final class BalloonContentView: NSView {
             width: scrollView.contentSize.width / displayScale,
             height: scrollView.contentSize.height / displayScale
         )
+    }
+
+    var blockFrameCanvas: CGSize {
+        CGSize(
+            width: (bounds.width - scrollView.frame.minX) / displayScale,
+            height: (bounds.height - scrollView.frame.minY) / displayScale
+        )
+    }
+
+    func setBlockFrame(_ frame: BalloonBlockFrame.Image?) {
+        blockFrame = frame
+        guard let frame else {
+            blockFrameView?.removeFromSuperview()
+            blockFrameView = nil
+            return
+        }
+        let view: BalloonBlockFrameView
+        if let existing = blockFrameView {
+            view = existing
+        } else {
+            view = BalloonBlockFrameView()
+            addSubview(view, positioned: .below, relativeTo: scrollView)
+            blockFrameView = view
+        }
+        view.frame = NSRect(
+            origin: scrollView.frame.origin,
+            size: CGSize(width: frame.size.width * displayScale, height: frame.size.height * displayScale)
+        )
+        view.image = NSImage(cgImage: frame.pixels, size: frame.size)
     }
 
     var positionedImageFrames: [NSRect] {
@@ -1536,6 +1611,7 @@ private final class BalloonContentView: NSView {
         copy.scrollArrow1View?.isHidden = scrollArrow1View?.isHidden ?? true
         copy.clickWaitMarkerView?.isHidden = clickWaitMarkerView?.isHidden ?? true
         copy.setPositionedImages(positionedImages)
+        copy.setBlockFrame(blockFrame)
         redraw(copy)
         copy.layoutSubtreeIfNeeded()
         guard let cached = copy.bitmapImageRepForCachingDisplay(in: copy.bounds),
@@ -1761,11 +1837,10 @@ private extension BalloonContentView {
         let defaultUnscaledSize = textFont.pointSize / displayScale
         let size = style.fontHeight.map { CGFloat($0) * displayScale * textScale }
             ?? defaultUnscaledSize * displayScale
-        let baseFont = ghostDialogueFont(named: style.fontName, size: size)
-        let font = decoratedFont(baseFont, bold: style.bold, italic: style.italic)
         var result: [NSAttributedString.Key: Any] = [:]
         if style.fontName != nil || style.fontHeight != nil || style.bold || style.italic {
-            result[.font] = font
+            let font = ghostDialogueFont(named: style.fontName, size: size)
+            result[.font] = decoratedFont(font, bold: style.bold, italic: style.italic)
         }
         if style.italic {
             result[.obliqueness] = 0.2
@@ -1782,7 +1857,7 @@ private extension BalloonContentView {
             result[.underlineStyle] = style.underline ? NSUnderlineStyle.single.rawValue : 0
         }
         if style.baseline != 0 {
-            result[.baselineOffset] = CGFloat(style.baseline) * font.pointSize * 0.3
+            result[.baselineOffset] = CGFloat(style.baseline) * size * 0.3
         }
         if style.alignment != nil || style.lineHeight != nil || style.paragraphIndent != nil
             || style.paragraphSpacingBefore != nil || style.rightTabStop != nil
@@ -2195,6 +2270,25 @@ private final class InteractiveTextView: NSTextView, NSTextViewDelegate {
 private final class PassthroughImageView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
+    }
+}
+
+private final class BalloonBlockFrameView: NSView {
+    var image: NSImage? {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        image?.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1,
+                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
     }
 }
 

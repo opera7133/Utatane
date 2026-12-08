@@ -22,6 +22,10 @@ final class CalledGhostRuntime {
     private var isCacheTransitioning = false
     private var isStopping = false
 
+    var acceptsKeyboardGamepadInput: Bool {
+        !isCached && !isStopping
+    }
+
     private let shellLoader: ShellLoader
     private let selectionStore: ContentSelectionStore
     private let weatherProvider = CurrentWeatherProvider()
@@ -198,7 +202,10 @@ final class CalledGhostRuntime {
             variableStore: GhostVariableStore(fileURL: ContentRoot.variableStoreURL(for: ghost)),
             logStore: .shared,
             ghostName: ghost.name,
-            requestStatus: { [player] in await player.executionStatus }
+            requestStatus: { [player] in await player.executionStatus },
+            onNotificationScript: { [weak gamepad = player.keyboardGamepad] script in
+                await gamepad?.executeNotificationScript(script)
+            }
         )
         eventDelivery = SuspendingGhostEventDelivery(session: session)
         player.configurePlayback(
@@ -221,6 +228,7 @@ final class CalledGhostRuntime {
         )
         configureCharacterEnvironment(for: selectedShell)
         configureCallbacks()
+        player.keyboardGamepad.onEvents = { [weak self] events in self?.send(events) }
         presentationSession?.onDisplayChange = { [weak self] events in self?.send(events) }
         surfaceController.onUserDressupChange = { [weak self] changes in
             Task { [weak self] in
@@ -338,6 +346,7 @@ final class CalledGhostRuntime {
         if let script {
             player.play(script, balloon: balloon)
         }
+        player.keyboardGamepad.activate()
         return script?.rawValue
     }
 
@@ -646,6 +655,7 @@ final class CalledGhostRuntime {
         // Record suspension before awaiting SHIORI so termination can unpause
         // the renderer for its final script even during OnCacheSuspend.
         isCached = true
+        let releaseEvents = player.keyboardGamepad.releaseEvents()
         GhostUsageHistory.store.end(ghost.rootDirectory.path)
         eventDelivery.setSuspended(true)
         fileWatchManager.setSuspended(true)
@@ -656,6 +666,9 @@ final class CalledGhostRuntime {
         balloonController.setPresentationHidden(true)
         speechHistoryPresenter?.hide()
         speechHistoryWindowController.close()
+        for event in releaseEvents {
+            _ = try? await session.handle(event: event)
+        }
         _ = try? await session.handle(event: .shiori(id: "OnCacheSuspend", references: [:]))
         guard !isStopping else { return false }
         return true
@@ -717,9 +730,11 @@ final class CalledGhostRuntime {
                     return finalScript
                 }
             }
+            player.keyboardGamepad.reset()
             _ = try? await session.handle(event: SHIORIEventFactory.destroy())
             await session.shutdown()
         } else {
+            player.keyboardGamepad.reset()
             _ = try? await session.handle(event: SHIORIEventFactory.destroy())
             if let script = try? await session.stop(reason: reason) {
                 finalScript = script.rawValue
@@ -801,8 +816,13 @@ final class CalledGhostRuntime {
         }
     }
 
-    func select(balloon newBalloon: BalloonDefinition) {
-        player.cancel()
+    func select(balloon newBalloon: BalloonDefinition, preservingPlayback: Bool = false) {
+        if preservingPlayback {
+            guard balloon.directory != newBalloon.directory else { return }
+            player.useBalloonDuringPlayback(newBalloon)
+        } else {
+            player.cancel()
+        }
         balloon = newBalloon
         selectionStore.setBalloonDirectoryName(newBalloon.directory.lastPathComponent, for: ghost.id)
         send(SHIORIEventFactory.balloonChange(

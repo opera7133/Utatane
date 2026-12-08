@@ -79,7 +79,7 @@ UKADOC分類行数: 150
 | `\_l[x,y]`／`\_l[x]` | ✅ | ピクセル・em・lh・%と`@`相対指定を解釈し、文字描画範囲左上を基準に配置。Xだけの旧来形、右タブとして使う同一行の左右分割、AppKit縦書きレイアウトにも同じ座標モデルを反映 |
 | `\C` | ✅ | スクリプト先頭では直前の表示内容・リンク・装飾を維持してscope 0から追記。途中では全scopeを消去。Playerテストで確認 |
 | `\![set,autoscroll,...]` | ✅ | `disable` / `enable` をスコープ単位で反映 |
-| `\![set,balloonoffset/balloonalign/balloonmarker/balloonnum,...]` | 🟡 | scope別のoffset、配置、下部marker、受信数表示を実装。`@`付きoffsetはShell／surface固有offsetへ加算し、`@`なしは置換。ドラッグ量を別に保存して加算し、終端のoffset解除後も保持。相対／絶対指定と復帰に対応。実ゴーストでの操作・切り替え中の復帰確認待ち |
+| `\![set,balloonoffset/balloonalign/balloonmarker/balloonnum,...]` | 🟡 | scope別のoffset、配置、下部marker、受信数表示を実装。`@`付きoffsetは既定値に加算し、`@`なしは軸ごとに置換する。右側表示では正のXをシェルに近づく向きに適用する。会話の終了後も配置を保持し、ユーザーのドラッグ量を別に保存して加算する。 |
 | `\![set,balloontimeout,...]` | ✅ | 表示完了後のバルーン消去時間を指定。0以下で無効、選択肢タイムアウトとの競合は早い方を採用 |
 | `\![set,balloonwait,...]` | ✅ | 倍率・百分率・`ms` 絶対値に対応し、スクリプト終了時に復帰 |
 | `\![set,serikotalk,true/false]` | ✅ | 文字表示中に現在surfaceのSERIKO `talk` intervalを駆動。明示アニメーションとは競合させず、スクリプトごとにtrueへリセット |
@@ -149,8 +149,8 @@ UKADOC分類行数: 150
 | `\![biff(,アカウント名)]` | ✅ | 本体設定のPOP3アカウントでメールを確認し、開始・成功・新着・失敗イベントを通知。パスワードはmacOS Keychainへ保存 |
 | `\![execute,headline,...]` | ✅ | 名前またはディレクトリ名で既存RSS／HEADLINEセンサーを実行 |
 | `\![execute,calendarplugin,...]` | ➖ | 旧来のスケジュールセンサはWindows DLL固有API（geturl／getschedule等）を使うためmacOSでは対象外。iCalendar取得と予定表への登録は別命令で対応 |
-| `\+`, `\_+`, change/call ghost | ✅ | ランダム／順次切替、名前・ディレクトリ名・`random`・`sequential`・`lastinstalled`指定を接続。通常は切替イベントを抑止し、`--option=raise-event`指定時だけ通知 |
-| change shell / balloon | ✅ | 名前またはディレクトリ名で通常／呼び出しゴーストの既存切替処理へ接続 |
+| `\+`, `\_+`, change/call ghost | ✅ | ランダム／順次切替、名前・ディレクトリ名・`random`・`sequential`・`lastinstalled`指定を接続。自分自身へのイベント付き切り替えでSHIORIを読み直す。通常は切替イベントを抑止し、`--option=raise-event`指定時だけ通知 |
+| change shell / balloon | ✅ | 名前またはディレクトリ名で通常／呼び出しゴーストの切替処理へ接続。バルーン切替後も再生を継続 |
 | `\![change,calendarskin,...]` | ✅ | 名前・ID・ディレクトリ名・randomでUtataneカレンダーのスキンを切り替え |
 | `\v`, `\![set,windowstate,stayontop/!stayontop]` | ✅ | 最前面表示（`.floating` / `.normal`）のトグルと明示指定に対応。サーフェス・バルーン両方に反映しテストで確認 |
 | `\![set,trayballoon,...]` | ✅ | macOSのメニューバーへポップオーバーを表示し、クリック・時間切れイベントを通知 |
@@ -158,7 +158,7 @@ UKADOC分類行数: 150
 | windowstate (その他) / wallpaper | ✅ | `windowstate,minimize`と、壁紙のsave／restore／setに対応。相対画像、単色、center／stretch／fill／fit／tile系の配置をmacOSデスクトップへ反映 |
 | otherghosttalk / othersurfacechange | ✅ | `\![set,otherghosttalk,true|false|before|after]`と`\![set,othersurfacechange,true|false]`で、呼び出し中ゴースト間の通知を制御 |
 | `\![raise,...]` | ✅ | SHIORIイベントを発生させ、元スクリプトの残りを破棄して応答スクリプトへ切り替えます |
-| `\![embed,...]` | ✅ | SHIORIイベントの戻り値を現在の再生列へ埋め込みます |
+| `\![embed,...]` / `\![embedrestart,...]` | ✅ | SHIORI応答を再生列へ埋め込む。`embedrestart`は応答へ切り替え、スコープ・文字装飾・`\__w`の基準時刻を引き継ぐ。応答が空なら元の続きへ進む |
 | timerraise / raiseother / timerraiseother | ✅ | `timerraise`、`raiseother`、`timerraiseother`に対応。他ゴーストは名前指定と全ゴースト指定が可能。遅延・反復・キャンセルとraise応答再生をテストで確認 |
 | notify / timernotify / timernotifyother | ✅ | 自ゴーストへの`notify`・`timernotify`はSHIORIのNOTIFYとして配送。`notifyother`・`timernotifyother`にも対応し、SHIORI応答は表示しません。遅延・反復・キャンセルと配送経路をテストで確認 |
 | timerraiseplugin / timernotifyplugin | ✅ | プラグインごと・イベント名ごとの遅延、反復、0ミリ秒指定によるキャンセル、raise応答再生に対応 |
@@ -169,9 +169,11 @@ UKADOC分類行数: 150
 
 | コマンド群 | 状況 | 備考 |
 | --- | --- | --- |
-| `\8[file]`, `\_v[file]`, `\_V`, `\![sound,...]` | 🟡 | `\8` / `\_v`（非同期音声再生）、`\_V`（音声再生完了待ち）、`\![sound,...]`（play/load/loop/wait/pause/resume/stop/option）に対応。volume、balance、rate、seektime、eq（5/10/15/31帯域）・eq-preamp、spectrum（間隔・帯域数・ピーク保持・再生中の通知間引き）に対応。音量・EQ適用後、balance適用前の波形からOnSoundSpectrumと再生位置を通知。AVFoundation対応音声の相対パス・絶対パスとWindows式区切りに対応。CD・動画ウィンドウは未対応 |
+| `\8[file]`, `\_v[file]`, `\_V`, `\![sound,...]` | 🟡 | `\8` / `\_v`（非同期音声再生）、`\_V`（音声再生完了待ち）、`\![sound,...]`（play/load/loop/wait/pause/resume/stop/option）に対応。複数ファイルを同時に再生できる。pause/resume/stopはファイル名で対象を指定でき、省略時はすべての音声に適用する。waitは再生中のループ指定のない音声を待つ。volume、balance、rate、seektime、eq（5/10/15/31帯域）・eq-preamp、spectrum（間隔・帯域数・ピーク保持・再生中の通知間引き）に対応。音量・EQ適用後、balance適用前の波形からOnSoundSpectrumと再生位置を通知。AVFoundation対応音声の相対パス・絶対パスとWindows式区切りに対応。CD・動画ウィンドウは未対応 |
 
 ### 外部UI・入力
+
+SSP 2.9.45の `\\![gamepad,keyassign,キー名,割り当て先]`、`\\![gamepad,keyunassign,キー名]`、`\\![gamepad,keyclear]` に対応します。ゴーストの窓がフォーカスを持つ間のキー入力を、割り当てを登録したゴーストへパッド番号4と入力元 `keyboard` で通知します。SHIORI応答の `ValueNotify` では、この3命令を実行できます。割り当てはSHIORIを読み直すたびに登録します。
 
 | コマンド群 | 状況 | 備考 |
 | --- | --- | --- |
@@ -198,7 +200,7 @@ UKADOC分類行数: 150
 | コマンド群 | 状況 | 備考 |
 | --- | --- | --- |
 | `\![set,property,...]` | 🟡 | scope別surface.num・animation.num・seriko.defaultsurfaceとseriko.sticky-windowを表示へ反映。sticky-windowはグループを置換し、不正・重複グループを無視。メニュー・カーソル・サウンド等のsetterは未実装 |
-| `\![get,property,...]` | 🟡 | 複数プロパティを指定イベントのReferenceへ通知。プラグイン由来のスクリプトは発信元プラグインへ完了を返す。`currentghost.balloon.scope(N).validwidth`／`validheight`も取得できる。日時、OS／locale／timezone／uptime、CPU／メモリ使用率（`system.cpu.load`／`system.memory.load`）、空き物理メモリ（`system.memory.phya`、アクティブ・固定・圧縮メモリを差し引いた概算、MB）、ディスク、カーソル、モニター、テーマ、baseware、currentghost.status、scope座標・surface・実行中animation・既定surface・balloon、activeghostlist、ghost／shell／balloon／headline／plugin一覧に対応。`currentghost.sound.count`とindex(0)／要素名指定のname・path・id・position・duration・playing・pause・loop・preload・errorは現在保持する単一音声から取得する。複数音声、メタデータとサウンドのsetterは未対応。UKADOC全プロパティとの照合は継続中 |
+| `\![get,property,...]` | 🟡 | 複数プロパティを指定イベントのReferenceへ通知。プラグイン由来のスクリプトは発信元プラグインへ完了を返す。`currentghost.balloon.scope(N).validwidth`／`validheight`も取得できる。日時、OS／locale／timezone／uptime、CPU／メモリ使用率（`system.cpu.load`／`system.memory.load`）、空き物理メモリ（`system.memory.phya`、アクティブ・固定・圧縮メモリを差し引いた概算、MB）、ディスク、カーソル、モニター、テーマ、baseware、currentghost.status、scope座標・surface・実行中animation・既定surface・balloon、activeghostlist、ghost／shell／balloon／headline／plugin一覧に対応。`currentghost.sound.count`で保持中の音声の数を、index(N)／要素名指定でname・path・id・position・duration・playing・pause・loop・preload・error・metaを取得できる。サウンドのsetterは未対応。UKADOC全プロパティとの照合は継続中 |
 | `%property[...]` | 🟡 | `get,property`と共通の値を再生中に展開。未登録値の拡充と、変動するAppKit値の取得時更新は継続中 |
 
 ### HTTP、WebSocket、アーカイブなど

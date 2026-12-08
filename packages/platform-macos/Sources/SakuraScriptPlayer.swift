@@ -123,7 +123,8 @@ public final class SakuraScriptPlayer {
     private let imageLoader = SurfaceImageLoader()
     let surfaceWindowController: SurfaceWindowController
     private let balloonWindowController: BalloonWindowController
-    private let geometryProvider: any PresentationGeometryProviding
+    public var keyboardGamepad = KeyboardGamepad()
+    let geometryProvider: any PresentationGeometryProviding
     private var characterDelayMilliseconds = 50
     private var postDialogueDismissalMilliseconds: Int
     private var playbackGeneration: UInt64 = 0
@@ -498,7 +499,11 @@ public final class SakuraScriptPlayer {
         context: SakuraScriptPlaybackContext = .init(),
         onPresentationReady: (@MainActor () -> Void)? = nil
     ) {
-        guard !(preventsUserBreak && playbackTask != nil) else { return }
+        if preventsUserBreak, playbackTask != nil {
+            // A trusted reply can leave the protected loop to handle its own pause menu.
+            guard policy == .trusted, parser.parse(script).first == .noUserBreakMode(false) else { return }
+            preventsUserBreak = false
+        }
         queuedPlaybacks.removeAll()
         startPlayback(script, balloon: balloon, characterDelayMilliseconds: characterDelayMilliseconds,
                       policy: policy, sstpMessage: sstpMessage, context: context,
@@ -568,6 +573,7 @@ public final class SakuraScriptPlayer {
                 consumedPluginInteractions.removeAll()
                 balloonWindowController.hideAll()
                 balloonWindowController.clearPositionedImages()
+                balloonWindowController.clearBlockFrame()
             }
             configureCompletionTimeout(for: tokens.map(\.token))
             onTalkPlayback?(.before, effectiveScript, context)
@@ -676,7 +682,7 @@ public final class SakuraScriptPlayer {
         switch token {
         case .scope, .surface, .namedSurface, .animation, .stopAnimation,
              .pauseAnimation, .resumeAnimation, .offsetAnimation, .getProperties,
-             .embeddedEvent, .raisedEvent, .notifyEvent, .timerEvent, .quickSection,
+             .embeddedEvent, .restartingEmbeddedEvent, .raisedEvent, .notifyEvent, .timerEvent, .quickSection,
              .repaintLock, .setZOrder, .resetZOrder, .end:
             true
         case let .text(text): text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -784,13 +790,18 @@ public final class SakuraScriptPlayer {
         }
     }
 
+    public func useBalloonDuringPlayback(_ balloon: BalloonDefinition) {
+        currentBalloon = balloon
+    }
+
     private func run(
         _ tokens: [PlaybackToken],
-        balloon: BalloonDefinition,
+        balloon initialBalloon: BalloonDefinition,
         characterDelayMilliseconds: Int,
         continuesPreviousDialogue: Bool,
         onPresentationReady: (@MainActor () -> Void)? = nil
     ) async {
+        var balloon = initialBalloon
         var presentationReady = onPresentationReady
         var renderingBatch: UUID?
         func finishRenderingBatch() {
@@ -850,8 +861,6 @@ public final class SakuraScriptPlayer {
         var verticalAlignmentByScope: [Int: BalloonVerticalAlignment] = [:]
         var balloonMarkerScopes: Set<Int> = []
         var balloonNumberScopes: Set<Int> = []
-        var balloonOffsetScopes: Set<Int> = []
-        var balloonOffsetsByScope: [Int: (x: SakuraScriptBalloonCoordinate, y: SakuraScriptBalloonCoordinate)] = [:]
         var currentCharacterDelayMilliseconds = characterDelayMilliseconds
         var preciseWaitStartedAt = ContinuousClock.now
         var isSerikoTalkEnabled = true
@@ -966,28 +975,12 @@ public final class SakuraScriptPlayer {
             )
         }
 
-        func surfaceFrameForBalloon(
-            scope: Int,
-            scriptOffset: (x: SakuraScriptBalloonCoordinate, y: SakuraScriptBalloonCoordinate)?
-        ) -> NSRect? {
-            guard var surfaceFrame = surfaceWindowController.windowFrame(for: scope)
-                ?? surfaceWindowController.windowFrame
-            else { return nil }
-            let surfaceBalloonOffset = surfaceWindowController.balloonOffset(for: scope)
-            if scriptOffset?.x.isRelative != false {
-                surfaceFrame.origin.x += surfaceBalloonOffset.x
-            }
-            if scriptOffset?.y.isRelative != false {
-                surfaceFrame.origin.y -= surfaceBalloonOffset.y
-            }
-            return surfaceFrame
+        func surfaceFrameForBalloon(scope: Int) -> NSRect? {
+            surfaceWindowController.windowFrame(for: scope) ?? surfaceWindowController.windowFrame
         }
 
         func activate(scope: Int, style: Int) throws {
-            guard let surfaceFrame = surfaceFrameForBalloon(
-                scope: scope,
-                scriptOffset: balloonOffsetsByScope[scope]
-            ) else { return }
+            guard let surfaceFrame = surfaceFrameForBalloon(scope: scope) else { return }
             let speaker: BalloonSpeaker = switch scope {
             case 0: .sakura
             case 1: .kero
@@ -999,7 +992,8 @@ public final class SakuraScriptPlayer {
                 scope: scope,
                 speaker: speaker,
                 style: style,
-                near: surfaceFrame
+                near: surfaceFrame,
+                surfaceOffset: surfaceWindowController.balloonOffset(for: scope)
             )
             updateContent(scope: scope)
         }
@@ -1036,22 +1030,16 @@ public final class SakuraScriptPlayer {
             for numberScope in balloonNumberScopes {
                 balloonWindowController.setNumber(file: "", current: "", maximum: "", scope: numberScope)
             }
-            for offsetScope in balloonOffsetScopes {
-                balloonWindowController.resetOffset(
-                    scope: offsetScope,
-                    near: surfaceFrameForBalloon(scope: offsetScope, scriptOffset: nil)
-                )
-            }
         }
 
         do {
-            var pendingTokens = tokens
+            var pendingTokens = tokens[...]
             while !pendingTokens.isEmpty || !pendingInterrupts.isEmpty {
                 guard !Task.isCancelled else { return }
                 if !pendingInterrupts.isEmpty {
                     var interrupt = pendingInterrupts.removeFirst()
                     interrupt.append(PlaybackToken(token: .scope(scope)))
-                    pendingTokens.insert(contentsOf: interrupt, at: 0)
+                    pendingTokens.insert(contentsOf: interrupt, at: pendingTokens.startIndex)
                 }
                 let located = pendingTokens.removeFirst()
                 if !Self.isDisplayUpdate(located.token) {
@@ -1061,7 +1049,7 @@ public final class SakuraScriptPlayer {
                 // publish the frame before text, waits, dialogs or other work.
                 switch located.token {
                 case .scope, .surface, .namedSurface, .quickSection,
-                     .embeddedEvent, .raisedEvent, .notifyEvent, .getProperties,
+                     .embeddedEvent, .restartingEmbeddedEvent, .raisedEvent, .notifyEvent, .getProperties,
                      .animation, .stopAnimation, .pauseAnimation, .resumeAnimation,
                      .offsetAnimation, .repaintLock, .timerEvent, .setZOrder, .resetZOrder:
                     if renderingBatch == nil {
@@ -1074,9 +1062,10 @@ public final class SakuraScriptPlayer {
                     currentScriptRawValue = source
                     currentPlaybackCharacterPosition = location.range.lowerBound
                 }
+                var consumedPosition = located.location?.range.upperBound
                 defer {
-                    if !Task.isCancelled, let location = located.location {
-                        currentPlaybackCharacterPosition = location.range.upperBound
+                    if !Task.isCancelled, let consumedPosition {
+                        currentPlaybackCharacterPosition = consumedPosition
                     }
                 }
                 // Commands are consumed atomically; text advances one source character at a time.
@@ -1108,9 +1097,9 @@ public final class SakuraScriptPlayer {
                         revealPresentation()
                     }
                     var characterTimeline = PlaybackTimeline(startedAt: suspensionClock.elapsed)
+                    let targetScopes = synchronizedScopes?.sorted() ?? [scope]
                     for (characterIndex, character) in text.enumerated() {
                         guard !Task.isCancelled else { return }
-                        let targetScopes = synchronizedScopes?.sorted() ?? [scope]
                         for targetScope in targetScopes {
                             if !character.isWhitespace, talkingScopes.insert(targetScope).inserted {
                                 surfaceWindowController.playIntervalAnimation("starttalk", scope: targetScope)
@@ -1123,14 +1112,13 @@ public final class SakuraScriptPlayer {
                                 length: character.utf16.count
                             )
                             try activateIfNeeded(scope: targetScope)
-                            balloonWindowController.setAutomaticLineWrapping(
-                                automaticLineWrappingByScope[targetScope] ?? true,
-                                scope: targetScope
-                            )
-                            updateContent(
-                                scope: targetScope,
-                                autoscroll: autoscrollByScope[targetScope] ?? true
-                            )
+                            if !isQuickSection {
+                                balloonWindowController.setAutomaticLineWrapping(
+                                    automaticLineWrappingByScope[targetScope] ?? true,
+                                    scope: targetScope
+                                )
+                                updateContent(scope: targetScope, autoscroll: autoscrollByScope[targetScope] ?? true)
+                            }
                             if isSerikoTalkEnabled, !character.isWhitespace {
                                 surfaceWindowController.playTalkAnimation(scope: targetScope)
                             }
@@ -1145,6 +1133,15 @@ public final class SakuraScriptPlayer {
                                 let deadline = characterTimeline.advance(by: .milliseconds(currentCharacterDelayMilliseconds), now: suspensionClock.elapsed)
                                 guard await suspensionClock.sleep(until: deadline) else { return }
                             }
+                        }
+                    }
+                    if isQuickSection {
+                        for targetScope in targetScopes {
+                            balloonWindowController.setAutomaticLineWrapping(
+                                automaticLineWrappingByScope[targetScope] ?? true,
+                                scope: targetScope
+                            )
+                            updateContent(scope: targetScope, autoscroll: autoscrollByScope[targetScope] ?? true)
                         }
                     }
                     fastForwardRequested = false
@@ -1330,14 +1327,13 @@ public final class SakuraScriptPlayer {
                 case let .trayBalloon(command):
                     onTrayBalloon?(command)
                 case let .balloonOffset(x, y):
-                    balloonOffsetScopes.insert(scope)
-                    balloonOffsetsByScope[scope] = (x, y)
                     balloonWindowController.setOffset(
                         x: Int(x.value.rounded()),
                         y: Int(y.value.rounded()),
                         isRelativeX: x.isRelative,
                         isRelativeY: y.isRelative,
-                        near: surfaceFrameForBalloon(scope: scope, scriptOffset: (x, y)),
+                        near: surfaceFrameForBalloon(scope: scope),
+                        surfaceOffset: surfaceWindowController.balloonOffset(for: scope),
                         scope: scope
                     )
                 case let .balloonAlignment(alignment):
@@ -1364,7 +1360,7 @@ public final class SakuraScriptPlayer {
                     )
                     if notifiesEvents {
                         if let response = await notifyDressupChanges(changes) {
-                            pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                            pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                         }
                     }
                 case let .balloonSurface(style):
@@ -1372,7 +1368,7 @@ public final class SakuraScriptPlayer {
                     runtimeBalloonStyles[scope] = style
                     if style < 0 {
                         balloonWindowController.hide(scope: scope)
-                    } else if activatedScopes.contains(scope) {
+                    } else if activatedScopes.contains(scope), !balloonWindowController.hasBlockFrame(style: style, scope: scope) {
                         try balloonWindowController.changeStyle(style, scope: scope)
                     }
                 case let .lineBreak(scale):
@@ -1536,6 +1532,9 @@ public final class SakuraScriptPlayer {
                         let deadline = preciseWaitStartedAt + .milliseconds(milliseconds)
                         if deadline > .now {
                             try await Task.sleep(until: deadline, clock: .continuous)
+                        } else if milliseconds > 0 {
+                            // Let AppKit publish the frame and deliver pending input when playback is behind.
+                            try await Task.sleep(for: .milliseconds(1))
                         }
                     } else {
                         preciseWaitStartedAt = ContinuousClock.now
@@ -1652,13 +1651,13 @@ public final class SakuraScriptPlayer {
                     try activateIfNeeded(scope: scope)
                     updateContent(scope: scope)
                 case let .environmentVariable(name):
-                    pendingTokens.insert(located.expandedText(environmentValue(for: name)), at: 0)
+                    pendingTokens.insert(located.expandedText(environmentValue(for: name)), at: pendingTokens.startIndex)
                 case let .property(property):
                     var value = runtimePropertyValue(for: property)
                     if value == nil {
                         value = await onPropertyValue?(property)
                     }
-                    pendingTokens.insert(located.expandedText(value ?? ""), at: 0)
+                    pendingTokens.insert(located.expandedText(value ?? ""), at: pendingTokens.startIndex)
                 case let .getProperties(eventID, properties):
                     if let origin = located.pluginOrigin {
                         var values: [String] = []
@@ -1673,11 +1672,11 @@ public final class SakuraScriptPlayer {
                             if reply.flags.contains("nobreak") {
                                 enqueue(reply.script, balloon: balloon, context: reply.context)
                             } else {
-                                pendingTokens.insert(contentsOf: playbackTokens(reply.script, pluginOrigin: reply.origin), at: 0)
+                                pendingTokens.insert(contentsOf: playbackTokens(reply.script, pluginOrigin: reply.origin), at: pendingTokens.startIndex)
                             }
                         }
                     } else if let response = await onGetProperties?(eventID, properties) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .setProperty(property, value):
                     if (try? setRuntimeProperty(value, for: property)) != true {
@@ -1748,16 +1747,23 @@ public final class SakuraScriptPlayer {
                     try await soundPlayer.execute(command, resourceDirectory: located.pluginOrigin?.resourceDirectory)
                 case let .embeddedEvent(id, arguments):
                     if let embeddedScript = await onEmbeddedEvent?(id, arguments) {
-                        pendingTokens.insert(contentsOf: playbackTokens(embeddedScript), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(embeddedScript), at: pendingTokens.startIndex)
+                    }
+                case let .restartingEmbeddedEvent(id, arguments):
+                    if let reply = await onEmbeddedEvent?(id, arguments), !reply.rawValue.isEmpty {
+                        guard !Task.isCancelled else { return }
+                        pendingTokens = playbackTokens(reply)[...]
                     }
                 case let .raisedEvent(id, arguments):
                     if let raisedScript = await onEmbeddedEvent?(id, arguments) {
-                        pendingTokens = playbackTokens(raisedScript)
+                        pendingTokens = playbackTokens(raisedScript)[...]
                     } else {
                         return
                     }
                 case let .notifyEvent(id, arguments):
                     await onEmbeddedNotification?(id, arguments)
+                case let .gamepad(command):
+                    keyboardGamepad.execute(command)
                 case let .otherEvent(target, id, arguments, reflectsResponse):
                     await onOtherEvent?(target, id, arguments, reflectsResponse)
                 case let .pluginEvent(target, id, arguments, reflectsResponse):
@@ -1767,7 +1773,7 @@ public final class SakuraScriptPlayer {
                         if response.flags.contains("nobreak") {
                             enqueue(response.script, balloon: balloon, context: response.context)
                         } else {
-                            pendingTokens = playbackTokens(response.script, pluginOrigin: response.origin)
+                            pendingTokens = playbackTokens(response.script, pluginOrigin: response.origin)[...]
                         }
                     }
                 case let .timerEvent(milliseconds, repeats, reflectsResponse, id, arguments):
@@ -1865,7 +1871,7 @@ public final class SakuraScriptPlayer {
                     onOtherSurfaceChangeNotificationsChange?(enabled)
                 case let .selectRectangle(enabled):
                     if let response = await onSelectRectangle?(scope, enabled) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .otherTimerEvent(target, milliseconds, repeats, reflectsResponse, id, arguments):
                     scheduleOtherEventTimer(
@@ -1890,7 +1896,7 @@ public final class SakuraScriptPlayer {
                     statusActivities[activity] = "communicate"
                     defer { statusActivities[activity] = nil }
                     if let response = await onCommunicateBox?(initialValue) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .teachBox(initialValue):
                     finishRenderingBatch()
@@ -1898,14 +1904,20 @@ public final class SakuraScriptPlayer {
                     statusActivities[activity] = "teach"
                     defer { statusActivities[activity] = nil }
                     if let response = await onTeachBox?(initialValue) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .archive(command):
                     if let response = await onArchive?(command) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .contentAction(action):
                     onContentAction?(action)
+                    if case .changeBalloon = action, let currentBalloon, balloon.directory != currentBalloon.directory {
+                        balloon = currentBalloon
+                        for activeScope in activatedScopes {
+                            try activate(scope: activeScope, style: balloonStyleByScope[activeScope] ?? 0)
+                        }
+                    }
                 case let .componentLifecycle(component, loads):
                     await onComponentLifecycle?(component, loads)
                 case let .shioriDebugMode(enabled):
@@ -1925,7 +1937,7 @@ public final class SakuraScriptPlayer {
                             if reply.flags.contains("nobreak") {
                                 enqueue(reply.script, balloon: balloon, context: reply.context)
                             } else {
-                                pendingTokens.insert(contentsOf: playbackTokens(reply.script, pluginOrigin: reply.origin), at: 0)
+                                pendingTokens.insert(contentsOf: playbackTokens(reply.script, pluginOrigin: reply.origin), at: pendingTokens.startIndex)
                             }
                         }
                     } else {
@@ -1935,7 +1947,7 @@ public final class SakuraScriptPlayer {
                             await onInputBox?(command)
                         }
                         if let response {
-                            pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                            pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                         }
                     }
                 case let .systemDialog(command):
@@ -1944,34 +1956,34 @@ public final class SakuraScriptPlayer {
                     statusActivities[activity] = "dialog"
                     defer { statusActivities[activity] = nil }
                     if let response = await onSystemDialog?(command) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .http(request):
                     let activity = UUID()
                     statusActivities[activity] = "online"
                     defer { statusActivities[activity] = nil }
                     if let response = await onHTTP?(request) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .schedule(command):
                     if let response = await onSchedule?(command) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .fileWatch(command):
                     if let response = await onFileWatch?(command) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .networkDiagnostic(command):
                     if let response = await onNetworkDiagnostic?(command) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case .emptyRecycleBin:
                     if let response = await onEmptyRecycleBin?() {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .checkMail(account):
                     if let response = await onCheckMail?(account) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case let .webSocket(command):
                     await onWebSocket?(command)
@@ -1980,21 +1992,21 @@ public final class SakuraScriptPlayer {
                     statusActivities[activity] = "online"
                     defer { statusActivities[activity] = nil }
                     if let response = await onWeatherGet?(eventID) {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case .sntpStart:
                     let activity = UUID()
                     statusActivities[activity] = "online"
                     defer { statusActivities[activity] = nil }
                     if let response = await onSNTPStart?() {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case .sntpCorrect:
                     let activity = UUID()
                     statusActivities[activity] = "online"
                     defer { statusActivities[activity] = nil }
                     if let response = await onSNTPCorrect?() {
-                        pendingTokens.insert(contentsOf: playbackTokens(response), at: 0)
+                        pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                     }
                 case .clear:
                     textByScope[scope] = ""
@@ -2003,9 +2015,34 @@ public final class SakuraScriptPlayer {
                     choicesByScope[scope] = nil
                     styleRunsByScope[scope] = []
                     inlineImagesByScope[scope] = [:]
+                    let style = balloonStyleByScope[scope] ?? 0
+                    if isQuickSection, synchronizedScopes == nil, style >= 0,
+                       !balloonWindowController.isRepaintLocked(scope: scope),
+                       let frame = BalloonBlockFrame.read(pendingTokens.lazy.map(\.token))
+                    {
+                        if !activatedScopes.contains(scope) || !balloonWindowController.visibleScopes.contains(scope) {
+                            try activate(scope: scope, style: style)
+                            activatedScopes.insert(scope)
+                            onDialogueContent?()
+                        }
+                        if let canvas = balloonWindowController.blockFrameCanvas(scope: scope),
+                           let image = frame.makeImage(fitting: canvas)
+                        {
+                            let end = pendingTokens.index(pendingTokens.startIndex, offsetBy: frame.tokenCount - 1)
+                            consumedPosition = pendingTokens[end].location?.range.upperBound ?? consumedPosition
+                            pendingTokens = pendingTokens.dropFirst(frame.tokenCount)
+                            isQuickSection = false
+                            textStyleByScope[scope, default: BalloonTextStyle()].color = frame.lastColor
+                            balloonWindowController.showBlockFrame(image, scope: scope)
+                            revealPresentation()
+                            continue
+                        }
+                    }
+                    balloonWindowController.clearBlockFrame(scope: scope)
                     balloonWindowController.clearPositionedImages(scope: scope)
                     updateContent(scope: scope)
                 case .clearAll:
+                    balloonWindowController.clearBlockFrame()
                     balloonWindowController.clearPositionedImages()
                     for activeScope in activatedScopes {
                         textByScope[activeScope] = ""

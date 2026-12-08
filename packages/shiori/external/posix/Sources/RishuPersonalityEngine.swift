@@ -36,7 +36,8 @@ public actor RishuPersonalityEngine: PersonalityEngine {
         }
         return PersonalityResponse(
             script: response.value.flatMap { $0.isEmpty ? nil : SakuraScript(rawValue: $0) },
-            references: response.referenceValues
+            references: response.referenceValues,
+            notificationScript: response.notificationScriptValue.map(SakuraScript.init(rawValue:))
         )
     }
 

@@ -493,9 +493,11 @@ func `combines shell surface and SakuraScript balloon offsets`(hasUserOffset: Bo
 
     player.advance()
     try await requireEventually {
-        balloons.offset(scope: 0) == nil
+        !player.executionStatus.contains("talking")
     }
 
+    #expect(balloons.offset(scope: 0) == NSPoint(x: 5, y: 6))
+    balloons.resetOffset(scope: 0)
     #expect(balloons.windowFrame(for: 0)?.origin == NSPoint(x: 412 + dragX, y: 360 + dragY))
 
     player.play(
@@ -513,9 +515,11 @@ func `combines shell surface and SakuraScript balloon offsets`(hasUserOffset: Bo
 
     player.advance()
     try await requireEventually {
-        balloons.offset(scope: 0) == nil
+        !player.executionStatus.contains("talking")
     }
 
+    #expect(balloons.offset(scope: 0) == NSPoint(x: 5, y: 6))
+    balloons.resetOffset(scope: 0)
     #expect(balloons.windowFrame(for: 0)?.origin == NSPoint(x: 412 + dragX, y: 360 + dragY))
 
     player.play(
@@ -531,8 +535,40 @@ func `combines shell surface and SakuraScript balloon offsets`(hasUserOffset: Bo
 
     player.advance()
     try await requireEventually {
-        balloons.offset(scope: 0) == nil
+        !player.executionStatus.contains("talking")
     }
+    #expect(balloons.offset(scope: 0) == NSPoint(x: 5, y: 6))
+}
+
+@Test @MainActor
+func `explicit balloon placement overlays the surface across SakuraScript replies`() async throws {
+    let (defaults, positions) = makePositionStore()
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let image = try makePNG(width: 160, height: 100)
+    try image.write(to: directory.appending(path: "surface0000.png"))
+    try image.write(to: directory.appending(path: "balloons0.png"))
+    try "windowposition.y,84\n".write(to: directory.appending(path: "balloons0s.txt"), atomically: true, encoding: .utf8)
+    let shell = ShellDefinition(directory: directory, surfaces: [:], surfaceTable: nil, maximumSurfaceWidth: nil)
+    let surfaces = SurfaceWindowController(positionStore: positions)
+    let balloons = BalloonWindowController(positionStore: positions)
+    let player = SakuraScriptPlayer(surfaceWindowController: surfaces, balloonWindowController: balloons)
+    defer { player.cancel(); surfaces.hideAll(); balloons.hideAll() }
+    try surfaces.show(shell: shell, surfaceID: 0)
+    await surfaces.setFixedPosition(x: 400, y: 400, scope: 0)
+    let balloon = makeBalloon(directory: directory)
+    await player.playAndWait(
+        SakuraScript(rawValue: #"\0\![set,balloonalign,right]\![set,balloonoffset,160,0]\e"#),
+        balloon: balloon,
+        characterDelayMilliseconds: 0
+    )
+    player.play(SakuraScript(rawValue: #"\0hello\x\e"#), balloon: balloon, characterDelayMilliseconds: 0)
+    try await requireEventually { balloons.displayedText(for: 0) == "hello" }
+    #expect(balloons.windowFrame(for: 0) == surfaces.windowFrame(for: 0))
+    balloons.resetContent()
+    #expect(balloons.offset(scope: 0) == nil)
 }
 
 @Test

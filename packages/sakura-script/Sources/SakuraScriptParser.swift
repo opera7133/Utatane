@@ -891,6 +891,7 @@ public struct SakuraScriptParser: Sendable {
                               arguments[0].lowercased() == "sound"
                     {
                         let operation = arguments[1].lowercased()
+                        let file = arguments.count >= 3 && !arguments[2].isEmpty ? arguments[2] : nil
                         switch operation {
                         case "play", "loop":
                             if arguments.count >= 3 {
@@ -913,13 +914,13 @@ public struct SakuraScriptParser: Sendable {
                             }
                         case "option":
                             tokens.append(.sound(.option(
-                                file: arguments.count >= 3 && !arguments[2].isEmpty ? arguments[2] : nil,
+                                file: file,
                                 options: arguments.count >= 4 ? Array(arguments.dropFirst(3)) : []
                             )))
                         case "wait": tokens.append(.sound(.wait))
-                        case "pause": tokens.append(.sound(.pause))
-                        case "resume": tokens.append(.sound(.resume))
-                        case "stop": tokens.append(.sound(.stop))
+                        case "pause": tokens.append(.sound(.pause(file: file)))
+                        case "resume": tokens.append(.sound(.resume(file: file)))
+                        case "stop": tokens.append(.sound(.stop(file: file)))
                         default: tokens.append(.unknown("\\![\(argument)]"))
                         }
                     } else if arguments.count >= 3,
@@ -1063,8 +1064,17 @@ public struct SakuraScriptParser: Sendable {
                               arguments[1].lowercased() == "property"
                     {
                         tokens.append(.getProperties(eventID: arguments[2], properties: Array(arguments.dropFirst(3))))
+                    } else if arguments[0].lowercased() == "gamepad",
+                              let command = SakuraScriptGamepadCommand(arguments: Array(arguments.dropFirst()))
+                    {
+                        tokens.append(.gamepad(command))
                     } else if arguments.count >= 2, arguments[0].lowercased() == "embed" {
                         tokens.append(.embeddedEvent(
+                            id: arguments[1],
+                            arguments: Array(arguments.dropFirst(2))
+                        ))
+                    } else if arguments.count >= 2, arguments[0].lowercased() == "embedrestart" {
+                        tokens.append(.restartingEmbeddedEvent(
                             id: arguments[1],
                             arguments: Array(arguments.dropFirst(2))
                         ))

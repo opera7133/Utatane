@@ -19,7 +19,10 @@ public struct TranslatingPersonalityEngine: PersonalityEngine {
 
     public func response(for event: GhostEvent) async throws -> PersonalityResponse {
         let response = try await base.response(for: event)
-        return PersonalityResponse(script: response.script.map(translate), references: response.references)
+        return PersonalityResponse(
+            script: response.script.map(translate), references: response.references,
+            notificationScript: response.notificationScript
+        )
     }
 
     public func updateRequestStatus(_ status: String) async {

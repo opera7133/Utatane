@@ -17,6 +17,7 @@ func `external message policy keeps dialogue commands and rejects side effects`(
         .open("https://example.invalid"),
         .contentAction(.updateGhost),
         .raisedEvent(id: "OnDangerousEvent", arguments: []),
+        .gamepad(.assign(key: "w", destination: "LeftStickY+")),
         .sound(.play(file: "/tmp/untrusted.wav", loop: false, options: [])),
         .moveSurface(x: 0, y: 0, time: 0, isAsync: false, options: []),
         .http(SakuraScriptHTTPRequest(

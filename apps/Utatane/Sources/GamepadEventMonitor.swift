@@ -35,48 +35,45 @@ final class GamepadEventMonitor {
     }
 
     private func connect(_ controller: GCController) {
-        let index = index(for: controller)
+        let identifier = ObjectIdentifier(controller)
+        guard indices[identifier] == nil else { return }
+        let used = Set(indices.values)
+        guard let index = (0 ... 3).first(where: { !used.contains($0) }) else { return }
+        indices[identifier] = index
         configure(controller, index: index)
-        onEvent?("OnGamepadConnected", [0: String(index)])
+        onEvent?("OnGamepadConnected", [0: String(index), 1: "xinput"])
     }
 
     private func disconnect(_ identifier: ObjectIdentifier) {
         guard let index = indices.removeValue(forKey: identifier) else { return }
-        onEvent?("OnGamepadDisconnected", [0: String(index)])
-    }
-
-    private func index(for controller: GCController) -> Int {
-        let identifier = ObjectIdentifier(controller)
-        if let index = indices[identifier] {
-            return index
+        onEvent?("OnGamepadDisconnected", [0: String(index), 1: "xinput"])
+        for controller in GCController.controllers() where ObjectIdentifier(controller) != identifier {
+            connect(controller)
         }
-        let used = Set(indices.values)
-        let index = (0...).first { !used.contains($0) } ?? indices.count
-        indices[identifier] = index
-        return index
     }
 
     private func configure(_ controller: GCController, index: Int) {
         guard let pad = controller.extendedGamepad else { return }
-        let buttons: [(String, GCControllerButtonInput)] = [
+        let buttons: [(String, GCControllerButtonInput?)] = [
             ("A", pad.buttonA), ("B", pad.buttonB), ("X", pad.buttonX), ("Y", pad.buttonY),
-            ("L1", pad.leftShoulder), ("R1", pad.rightShoulder),
-            ("L2", pad.leftTrigger), ("R2", pad.rightTrigger),
-            ("UP", pad.dpad.up), ("DOWN", pad.dpad.down),
-            ("LEFT", pad.dpad.left), ("RIGHT", pad.dpad.right)
+            ("LB", pad.leftShoulder), ("RB", pad.rightShoulder),
+            ("LSB", pad.leftThumbstickButton), ("RSB", pad.rightThumbstickButton),
+            ("Start", pad.buttonMenu), ("Back", pad.buttonOptions),
+            ("DPadUp", pad.dpad.up), ("DPadDown", pad.dpad.down),
+            ("DPadLeft", pad.dpad.left), ("DPadRight", pad.dpad.right)
         ]
         for (name, button) in buttons {
-            button.pressedChangedHandler = { [weak self] _, _, pressed in
+            button?.pressedChangedHandler = { [weak self] _, _, pressed in
                 Task { @MainActor in
                     self?.onEvent?(pressed ? "OnGamepadButtonDown" : "OnGamepadButtonUp", [
-                        0: String(index), 1: name
+                        0: String(index), 1: name, 2: "xinput"
                     ])
                 }
             }
         }
         let axes: [(String, GCControllerAxisInput)] = [
-            ("LX", pad.leftThumbstick.xAxis), ("LY", pad.leftThumbstick.yAxis),
-            ("RX", pad.rightThumbstick.xAxis), ("RY", pad.rightThumbstick.yAxis)
+            ("LeftStickX", pad.leftThumbstick.xAxis), ("LeftStickY", pad.leftThumbstick.yAxis),
+            ("RightStickX", pad.rightThumbstick.xAxis), ("RightStickY", pad.rightThumbstick.yAxis)
         ]
         for (name, axis) in axes {
             axis.valueChangedHandler = { [weak self] _, value in
@@ -85,7 +82,19 @@ final class GamepadEventMonitor {
                     self?.onEvent?("OnGamepadAxisMove", [
                         0: String(index), 1: name,
                         2: String(Int((normalized * 32767).rounded())),
-                        3: String(format: "%.4f", normalized)
+                        3: String(format: "%.4f", normalized), 4: "xinput"
+                    ])
+                }
+            }
+        }
+        for (name, trigger) in [("LeftTrigger", pad.leftTrigger), ("RightTrigger", pad.rightTrigger)] {
+            trigger.valueChangedHandler = { [weak self] _, value, _ in
+                let normalized = value < 0.08 ? 0 : value
+                Task { @MainActor in
+                    self?.onEvent?("OnGamepadAxisMove", [
+                        0: String(index), 1: name,
+                        2: String(Int((normalized * 255).rounded())),
+                        3: String(format: "%.4f", normalized), 4: "xinput"
                     ])
                 }
             }

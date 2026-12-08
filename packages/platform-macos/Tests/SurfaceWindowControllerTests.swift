@@ -993,3 +993,31 @@ func `renders installed CLDSP2 surfaces without changing ghost files`() throws {
     #expect(overlay.pixelsWide == 6)
     #expect(FileManager.default.fileExists(atPath: directory.appending(path: "surface0_0002.png").path))
 }
+
+@Test @MainActor
+func `an immediate SERIKO overlay stays visible until its delayed clear`() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let blue = NSColor(deviceRed: 0, green: 0, blue: 1, alpha: 1)
+    let red = NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1)
+    try makePNG(width: 4, height: 4, color: blue).write(to: directory.appending(path: "surface0.png"))
+    try makePNG(width: 4, height: 4, color: red).write(to: directory.appending(path: "surface1.png"))
+    let animation = SurfaceAnimation(id: 5, interval: "never", patterns: [
+        SurfaceAnimationPattern(order: 0, method: "overlay", surfaceID: 1, waitMilliseconds: 0, x: 0, y: 0),
+        SurfaceAnimationPattern(order: 1, method: "overlay", surfaceID: -1, waitMilliseconds: 80, x: 0, y: 0)
+    ])
+    let shell = ShellDefinition(directory: directory, surfaces: [
+        0: SurfaceDefinition(id: 0, collisions: [], animations: [animation])
+    ], usesSelfAlpha: true)
+    let controller = SurfaceWindowController()
+    try controller.show(shell: shell, defaultSurfaceIDs: [0: 0])
+    defer { controller.resetContent() }
+
+    controller.playAnimation(id: 5)
+    controller.pauseAnimation(id: 5)
+    #expect(try #require(controller.renderedImage()?.colorAtCenter()).redComponent > 0.9)
+    controller.resumeAnimation(id: 5)
+    await controller.waitForAnimation(id: 5)
+    #expect(try #require(controller.renderedImage()?.colorAtCenter()).blueComponent > 0.9)
+}

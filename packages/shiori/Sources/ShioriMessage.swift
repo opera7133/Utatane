@@ -78,6 +78,11 @@ public struct ShioriResponse: Equatable, Sendable {
         headers["Value"]
     }
 
+    public var notificationScriptValue: String? {
+        guard let value = headers["ValueNotify"], !value.isEmpty else { return nil }
+        return value
+    }
+
     /// Script returned by either SHIORI/3.x (`Value`) or legacy SHIORI/2.x (`Sentence`).
     public var scriptValue: String? {
         value ?? headers["Sentence"]

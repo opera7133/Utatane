@@ -575,6 +575,30 @@ private struct UtataneRootView: View {
             systemInputMonitor.onEvent = { id, references in
                 broadcastEvent(.shiori(id: id, references: references))
             }
+            systemInputMonitor.onKeyPress = { references, key in
+                let event = GhostEvent.shiori(id: "OnKeyPress", references: references)
+                if key.map({ scriptPlayer.keyboardGamepad.hasBinding(for: $0) }) != true {
+                    sendEvent(event)
+                }
+                for runtime in calledGhosts.values where runtime.acceptsKeyboardGamepadInput
+                    && key.map({ runtime.player.keyboardGamepad.hasBinding(for: $0) }) != true
+                {
+                    runtime.send(event)
+                }
+            }
+            systemInputMonitor.focusedGamepad = { window in
+                let number = window.windowNumber
+                if surfaceWindowController.windowNumbers.contains(number) || balloonWindowController.windowNumbers.contains(number) {
+                    return scriptPlayer.keyboardGamepad
+                }
+                return calledGhosts.values.first(where: {
+                    $0.acceptsKeyboardGamepadInput && ($0.surfaceController.windowNumbers.contains(number)
+                        || $0.balloonController.windowNumbers.contains(number))
+                })?.player.keyboardGamepad
+            }
+            systemInputMonitor.activeGamepads = {
+                [scriptPlayer.keyboardGamepad] + calledGhosts.values.filter(\.acceptsKeyboardGamepadInput).map(\.player.keyboardGamepad)
+            }
             systemInputMonitor.start()
             networkStatusMonitor.onChange = { snapshot in
                 broadcastEvent(.shiori(id: "OnNetworkStatusChange", references: snapshot.references))
@@ -2127,7 +2151,12 @@ private struct UtataneRootView: View {
         defer { statusWindowController.hide(token: statusToken) }
         httpRequests.cancel(reportFailure: false)
         isTransitioningGhost = true
-        defer { isTransitioningGhost = false }
+        defer {
+            isTransitioningGhost = false
+            if session != nil {
+                scriptPlayer.keyboardGamepad.activate()
+            }
+        }
         if let called = calledGhosts.removeValue(forKey: ghost.id) {
             _ = await called.stop()
         }
@@ -2240,6 +2269,7 @@ private struct UtataneRootView: View {
                 }
                 httpRequests.cancel(reportFailure: false)
                 session = nil
+                scriptPlayer.keyboardGamepad.reset()
                 configureContextMenu()
                 _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
                 await activeSession.shutdown()
@@ -2262,6 +2292,7 @@ private struct UtataneRootView: View {
             }
             httpRequests.cancel(reportFailure: false)
             session = nil
+            scriptPlayer.keyboardGamepad.reset()
             configureContextMenu()
             _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
             guard let closeScript = try await activeSession.stop(reason: reason) else { return "" }
@@ -2924,13 +2955,17 @@ private struct UtataneRootView: View {
             }
 
             let translators = initialMakotoTranslators(for: ghost)
+            let gamepad = KeyboardGamepad()
+            scriptPlayer.keyboardGamepad = gamepad
+            gamepad.onEvents = { events in sendEvents(events) }
             let ghostSession = try GhostSession(
                 personalityEngine: personalityEngine(for: ghost),
                 scriptTranslators: translators,
                 variableStore: GhostVariableStore(fileURL: ContentRoot.variableStoreURL(for: ghost)),
                 logStore: .shared,
                 ghostName: ghost.name,
-                requestStatus: { [player = scriptPlayer] in await player.executionStatus }
+                requestStatus: { [player = scriptPlayer] in await player.executionStatus },
+                onNotificationScript: { [weak gamepad] script in await gamepad?.executeNotificationScript(script) }
             )
             session = ghostSession
             configureContextMenu()
@@ -4015,13 +4050,18 @@ private struct UtataneRootView: View {
         }
     }
 
-    private func select(balloon selectedBalloon: BalloonDefinition, checksRecommendation: Bool = true) {
+    private func select(balloon selectedBalloon: BalloonDefinition, checksRecommendation: Bool = true, preservingPlayback: Bool = false) {
         if checksRecommendation, let currentGhost,
            !confirmBalloonRecommendation(selectedBalloon, for: currentGhost)
         {
             return
         }
-        scriptPlayer.cancel()
+        if preservingPlayback {
+            guard balloon?.directory != selectedBalloon.directory else { return }
+            scriptPlayer.useBalloonDuringPlayback(selectedBalloon)
+        } else {
+            scriptPlayer.cancel()
+        }
         balloon = selectedBalloon
         recentContentStore.record(
             kind: .balloon,
@@ -4041,9 +4081,9 @@ private struct UtataneRootView: View {
         ))
     }
 
-    private func select(balloon selectedBalloon: BalloonDefinition, for runtime: CalledGhostRuntime) {
+    private func select(balloon selectedBalloon: BalloonDefinition, for runtime: CalledGhostRuntime, preservingPlayback: Bool = false) {
         guard confirmBalloonRecommendation(selectedBalloon, for: runtime.ghost) else { return }
-        runtime.select(balloon: selectedBalloon)
+        runtime.select(balloon: selectedBalloon, preservingPlayback: preservingPlayback)
         configureContextMenu()
     }
 
@@ -4155,9 +4195,9 @@ private struct UtataneRootView: View {
                 })
             guard let selected else { return }
             if let calledRuntime {
-                select(balloon: selected, for: calledRuntime)
+                select(balloon: selected, for: calledRuntime, preservingPlayback: true)
             } else {
-                select(balloon: selected)
+                select(balloon: selected, preservingPlayback: true)
             }
             configureContextMenu()
         case let .changeCalendarSkin(target):
@@ -4500,7 +4540,23 @@ private struct UtataneRootView: View {
     ) {
         let resolvedTarget = target.caseInsensitiveCompare("lastinstalled") == .orderedSame
             ? lastInstalledContentNames[NarContentType.ghost.rawValue] ?? target : target
-        let replacingID = calledRuntime?.ghost.id ?? currentGhost?.id
+        let replacing = calledRuntime?.ghost ?? currentGhost
+        let replacingID = replacing?.id
+        if !["random", "sequential"].contains(resolvedTarget.lowercased()),
+           let replacing, matches(resolvedTarget, name: replacing.name, directory: replacing.rootDirectory)
+        {
+            Task {
+                if let calledRuntime {
+                    do { try await replaceCalledGhost(calledRuntime, with: replacing, raisesChangingEvent: raisesEvent) }
+                    catch { showError(error.localizedDescription) }
+                } else {
+                    guard !isTransitioningGhost, selectedGhostID == replacing.id else { return }
+                    nextGhostTransitionRaisesEvent = raisesEvent
+                    await transition(to: replacing, forceReload: true)
+                }
+            }
+            return
+        }
         let available = model.ghosts.filter { candidate in
             candidate.id != replacingID
                 && candidate.id != currentGhost?.id
@@ -4587,15 +4643,19 @@ private struct UtataneRootView: View {
 
         switch component {
         case .shiori:
+            let gamepad = calledRuntime?.player.keyboardGamepad ?? scriptPlayer.keyboardGamepad
             if loads {
                 guard await !(targetSession.isPersonalityEngineLoaded) else { return }
                 do {
                     let engine = try personalityEngine(for: ghost)
                     await targetSession.loadPersonalityEngine(engine)
+                    _ = try? await targetSession.handle(event: SHIORIEventFactory.initialize())
+                    gamepad.activate()
                 } catch {
                     showError(error.localizedDescription)
                 }
             } else {
+                gamepad.reset()
                 await targetSession.unloadPersonalityEngine()
             }
         case .makoto:
@@ -4621,11 +4681,14 @@ private struct UtataneRootView: View {
         if await targetSession.isPersonalityEngineLoaded {
             _ = try? await targetSession.handle(event: SHIORIEventFactory.destroy(isReload: true))
         }
+        let gamepad = calledRuntime?.player.keyboardGamepad ?? scriptPlayer.keyboardGamepad
+        gamepad.reset()
         await targetSession.unloadPersonalityEngine()
         do {
             let engine = try personalityEngine(for: ghost)
             await targetSession.loadPersonalityEngine(engine)
             _ = try? await targetSession.handle(event: SHIORIEventFactory.initialize(isReload: true))
+            gamepad.activate()
         } catch {
             showError(error.localizedDescription)
         }
@@ -6366,7 +6429,7 @@ private struct UtataneRootView: View {
         raisesChangingEvent: Bool = true
     ) async throws {
         guard ghost.id != currentGhost?.id,
-              calledGhosts[ghost.id] == nil,
+              calledGhosts[ghost.id].map({ $0 === runtime }) ?? true,
               cachedCalledGhosts[ghost.id] == nil
         else { return }
         let replacement = await CalledGhostReplacement(
@@ -9474,7 +9537,12 @@ private struct UtataneRootView: View {
         guard !isTransitioningGhost else { return }
         httpRequests.cancel(reportFailure: false)
         isTransitioningGhost = true
-        defer { isTransitioningGhost = false }
+        defer {
+            isTransitioningGhost = false
+            if session != nil {
+                scriptPlayer.keyboardGamepad.activate()
+            }
+        }
 
         let vanishScript = await closeCurrentGhost(reason: .vanish)
         guard !scriptPlayer.didCancelVanishPlayback else { return }

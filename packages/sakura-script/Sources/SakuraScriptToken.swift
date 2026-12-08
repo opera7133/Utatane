@@ -76,6 +76,8 @@ public enum SakuraScriptToken: Sendable, Equatable {
     case componentLifecycle(component: SakuraScriptComponent, loads: Bool)
     case shioriDebugMode(Bool)
     case embeddedEvent(id: String, arguments: [String])
+    case gamepad(SakuraScriptGamepadCommand)
+    case restartingEmbeddedEvent(id: String, arguments: [String])
     case raisedEvent(id: String, arguments: [String])
     case notifyEvent(id: String, arguments: [String])
     case otherEvent(target: String, id: String, arguments: [String], reflectsResponse: Bool)
@@ -560,7 +562,11 @@ public enum SakuraScriptSoundCommand: Sendable, Equatable {
     case load(file: String, options: [String])
     case option(file: String?, options: [String])
     case wait
-    case pause
-    case resume
-    case stop
+    case pause(file: String?)
+    case resume(file: String?)
+    case stop(file: String?)
+
+    public static let pause = Self.pause(file: nil)
+    public static let resume = Self.resume(file: nil)
+    public static let stop = Self.stop(file: nil)
 }

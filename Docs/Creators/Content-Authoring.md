@@ -84,7 +84,7 @@ SSPとUtataneで応答を変える必要がある場合でも、まず実際に�
 
 再生中の変更は約10msかけて移ります。EQ設定はその音声だけに適用し、停止・終了後に再生し直すと既定値へ戻ります。一時停止中の変更やシークでは待機状態を保持します。
 
-`OnSoundSpectrum`の解析位置はEQ・preamp・volumeの処理後、左右balanceの処理前です。再生経路が実際に処理した波形を使います。1つのゴーストでは従来どおり単一音声を保持し、複数ゴーストの設定と解析はそれぞれ独立します。
+`OnSoundSpectrum`の解析位置はEQ・preamp・volumeの処理後、左右balanceの処理前です。再生経路が実際に処理した波形を使います。同じゴーストでも複数の音声を同時に再生できます。EQの設定とスペクトラム解析は音声ファイルごとに独立しています。
 
 音声のオプション全体は[UKADOCの正本](https://github.com/ukatech/ukadoc-spec/blob/0fc56cb0551a56e6da2f1ec3f27864b0f91076b0/list/sakura-script/sound/notes_sound.md)を参照してください。CD再生や動画ウィンドウなどの制限は[対応表](../Reference/UKADOC-SakuraScript-Compatibility.md)にあります。
 

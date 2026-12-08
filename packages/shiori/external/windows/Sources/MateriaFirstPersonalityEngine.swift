@@ -79,7 +79,10 @@ public actor MateriaFirstPersonalityEngine: PersonalityEngine {
                 rawValue: Self.normalizeLegacyKeroSurfaces(in: $0, initialScope: initialScope)
             )
         }
-        return PersonalityResponse(script: script, references: response.referenceValues)
+        return PersonalityResponse(
+            script: script, references: response.referenceValues,
+            notificationScript: response.notificationScriptValue.map(SakuraScript.init(rawValue:))
+        )
     }
 
     public static func normalizeLegacyKeroSurfaces(

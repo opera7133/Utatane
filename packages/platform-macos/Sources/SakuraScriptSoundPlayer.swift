@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import UtataneSakuraScript
 
 @MainActor
-final class SakuraScriptSoundPlayer: NSObject {
+final class SakuraScriptSoundPlayer {
     enum CompletionAction: Equatable {
         case loop
         case stop
@@ -20,6 +20,166 @@ final class SakuraScriptSoundPlayer: NSObject {
     var onError: ((String, Error) -> Void)?
     var resourceBaseDirectory: URL?
     var isMuted = false {
+        didSet { tracks.forEach { $0.isMuted = isMuted } }
+    }
+
+    var outputVolume: Float? {
+        tracks.first(where: \.isLoaded)?.outputVolume
+    }
+
+    // Keep the most recently selected sound at index zero.
+    private var tracks: [SakuraScriptSoundTrack] = []
+    private var isSuspended = false
+    private let makeSpectrumWorker: (@Sendable () -> any SoundSpectrumAnalyzing)?
+
+    init(makeSpectrumWorker: (@Sendable () -> any SoundSpectrumAnalyzing)? = nil) {
+        self.makeSpectrumWorker = makeSpectrumWorker
+    }
+
+    func setSuspended(_ suspended: Bool) {
+        isSuspended = suspended
+        tracks.forEach { $0.setSuspended(suspended) }
+    }
+
+    func discard() {
+        tracks.forEach { $0.discard() }
+        tracks.removeAll()
+    }
+
+    func execute(_ command: SakuraScriptSoundCommand, resourceDirectory: URL? = nil) async throws {
+        switch command {
+        case let .play(file, loop, options):
+            if let track = trackForPlayback(file, resourceDirectory: resourceDirectory) {
+                try await track.play(file, loop: loop, options: options)
+            }
+        case let .load(file, options):
+            if let track = trackForPlayback(file, resourceDirectory: resourceDirectory) {
+                try await track.load(file, options: options)
+            }
+        case let .option(file, options):
+            let track = if let file {
+                matchingTracks(file, resourceDirectory: resourceDirectory).first
+            } else {
+                tracks.first(where: \.isLoaded)
+            }
+            await track?.setOptions(options)
+        case .wait:
+            while tracks.contains(where: \.shouldWaitForCompletion) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        case let .pause(file):
+            matchingTracks(file, resourceDirectory: resourceDirectory).forEach { $0.pause() }
+        case let .resume(file):
+            matchingTracks(file, resourceDirectory: resourceDirectory).forEach { $0.resume() }
+        case let .stop(file):
+            let stopped = matchingTracks(file, resourceDirectory: resourceDirectory)
+            // Stop every selected sound before a final spectrum notification can suspend the script.
+            let finalFrames = stopped.compactMap { $0.stop() }
+            tracks.removeAll { track in stopped.contains { $0 === track } }
+            for frame in finalFrames {
+                await onSpectrum?(frame)
+            }
+        }
+    }
+
+    private func matchingTracks(_ file: String?, resourceDirectory: URL?) -> [SakuraScriptSoundTrack] {
+        guard let file else { return tracks }
+        guard let url = resolvedURL(for: file, resourceDirectory: resourceDirectory) else { return [] }
+        return tracks.filter { $0.url == url }
+    }
+
+    private func trackForPlayback(_ file: String, resourceDirectory: URL?) -> SakuraScriptSoundTrack? {
+        guard let url = resolvedURL(for: file, resourceDirectory: resourceDirectory),
+              FileManager.default.fileExists(atPath: url.path)
+        else {
+            onError?(file, CocoaError(.fileNoSuchFile))
+            return nil
+        }
+        let track: SakuraScriptSoundTrack
+        if let index = tracks.firstIndex(where: { $0.url == url }) {
+            track = tracks.remove(at: index)
+        } else {
+            track = SakuraScriptSoundTrack(url: url, makeSpectrumWorker: makeSpectrumWorker)
+            track.isMuted = isMuted
+            track.setSuspended(isSuspended)
+            track.isScriptBusy = { [weak self] in self?.isScriptBusy?() ?? false }
+            track.onSpectrumEnd = { [weak self] in
+                guard let self, !tracks.contains(where: \.isAnalyzing) else { return }
+                onSpectrumEnd?()
+            }
+            track.onSpectrum = { [weak self] references in await self?.onSpectrum?(references) }
+            track.onLoop = { [weak self] file in self?.onLoop?(file) }
+            track.onStop = { [weak self, weak track] file, reason in
+                self?.tracks.removeAll { $0 === track }
+                self?.onStop?(file, reason)
+            }
+            track.onError = { [weak self, weak track] file, error in
+                if let track, !track.isLoaded {
+                    self?.tracks.removeAll { $0 === track }
+                }
+                self?.onError?(file, error)
+            }
+        }
+        tracks.insert(track, at: 0)
+        return track
+    }
+
+    func propertyValue(for property: String) -> String? {
+        let key = property.lowercased()
+        let active = tracks.filter(\.isLoaded)
+        if key == "currentghost.sound.count" {
+            return String(active.count)
+        }
+        if key.hasPrefix("currentghost.sound.index("),
+           let end = key.firstIndex(of: ")"),
+           let index = Int(key.dropFirst("currentghost.sound.index(".count).prefix(while: { $0 != ")" })),
+           active.indices.contains(index), key[end...].hasPrefix(").")
+        {
+            return active[index].propertyValue(for: String(key[end...].dropFirst(2)))
+        }
+        let prefix = "currentghost.sound("
+        guard key.hasPrefix(prefix),
+              let end = property.range(of: ").", options: .backwards),
+              end.lowerBound >= property.index(property.startIndex, offsetBy: prefix.count)
+        else { return nil }
+        let file = String(property.dropFirst(prefix.count).prefix(upTo: end.lowerBound))
+        let track = matchingTracks(file, resourceDirectory: nil).first(where: \.isLoaded)
+            ?? active.first { $0.loadedFile == file }
+        return track?.propertyValue(for: String(property[end.upperBound...]).lowercased())
+    }
+
+    func handlePlaybackFinished(successfully: Bool) {
+        tracks.first(where: \.isLoaded)?.handlePlaybackFinished(successfully: successfully)
+    }
+
+    static func completionAction(isLooping: Bool, successfully: Bool) -> CompletionAction {
+        guard successfully else { return .error }
+        return isLooping ? .loop : .stop
+    }
+
+    private func resolvedURL(for path: String, resourceDirectory: URL?) -> URL? {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        if normalized.hasPrefix("/") {
+            // Music-player ghosts retain absolute paths from selection/drop events.
+            return URL(filePath: normalized).standardizedFileURL.resolvingSymlinksInPath()
+        }
+        guard let base = (resourceDirectory ?? resourceBaseDirectory)?.standardizedFileURL.resolvingSymlinksInPath() else { return nil }
+        let candidate = base.appending(path: normalized, directoryHint: .notDirectory).standardizedFileURL.resolvingSymlinksInPath()
+        let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
+        return candidate.path.hasPrefix(basePath) ? candidate : nil
+    }
+}
+
+@MainActor
+private final class SakuraScriptSoundTrack {
+    let url: URL
+    var isScriptBusy: (() -> Bool)?
+    var onSpectrumEnd: (() -> Void)?
+    var onSpectrum: (([Int: String]) async -> Void)?
+    var onStop: ((String, String) -> Void)?
+    var onLoop: ((String) -> Void)?
+    var onError: ((String, Error) -> Void)?
+    var isMuted = false {
         didSet { audioPlayer?.isMuted = isMuted }
     }
 
@@ -27,9 +187,20 @@ final class SakuraScriptSoundPlayer: NSObject {
         audioPlayer.map { isMuted ? 0 : $0.volume }
     }
 
+    var isLoaded: Bool {
+        audioPlayer != nil
+    }
+
+    var isAnalyzing: Bool {
+        spectrumInterval > 0 || spectrumTask != nil
+    }
+
+    var shouldWaitForCompletion: Bool {
+        !isLooping && audioPlayer?.isPlaying == true
+    }
+
     private var audioPlayer: SoundAudioSource?
-    private var loadedFile: String?
-    private var loadedURL: URL?
+    private(set) var loadedFile: String?
     private var metadata: EmbeddedAudioMetadata?
     private var artworkDirectory: URL?
     private var artworkURL: URL?
@@ -53,9 +224,9 @@ final class SakuraScriptSoundPlayer: NSObject {
     private let makeSpectrumWorker: (@Sendable () -> any SoundSpectrumAnalyzing)?
     private var spectrumWorker: (any SoundSpectrumAnalyzing)?
 
-    init(makeSpectrumWorker: (@Sendable () -> any SoundSpectrumAnalyzing)? = nil) {
+    init(url: URL, makeSpectrumWorker: (@Sendable () -> any SoundSpectrumAnalyzing)?) {
+        self.url = url
         self.makeSpectrumWorker = makeSpectrumWorker
-        super.init()
     }
 
     deinit {
@@ -81,7 +252,7 @@ final class SakuraScriptSoundPlayer: NSObject {
             resumesAfterSuspension = false
             handlePlaybackFinished(successfully: completion)
         } else {
-            if resumesAfterSuspension {
+            if resumesAfterSuspension, !isPaused {
                 audioPlayer?.play()
             }
             resumesAfterSuspension = false
@@ -90,7 +261,7 @@ final class SakuraScriptSoundPlayer: NSObject {
     }
 
     func discard() {
-        let wasAnalyzing = spectrumInterval > 0 || spectrumTask != nil
+        let wasAnalyzing = isAnalyzing
         spectrumTask?.cancel()
         spectrumTask = nil
         spectrumCompletionTask?.cancel()
@@ -106,7 +277,6 @@ final class SakuraScriptSoundPlayer: NSObject {
         audioPlayer?.stop()
         audioPlayer = nil
         loadedFile = nil
-        loadedURL = nil
         metadata = nil
         artworkURL = nil
         if let artworkDirectory {
@@ -123,103 +293,87 @@ final class SakuraScriptSoundPlayer: NSObject {
         }
     }
 
-    func execute(_ command: SakuraScriptSoundCommand, resourceDirectory: URL? = nil) async throws {
-        switch command {
-        case let .play(file, loop, options):
-            guard let url = resolvedURL(for: file, resourceDirectory: resourceDirectory) else {
-                onError?(file, CocoaError(.fileNoSuchFile))
-                return
-            }
-            let player: SoundAudioSource
-            if loadedURL == url, let audioPlayer {
-                player = audioPlayer
-            } else {
-                do {
-                    player = try SoundAudioSource(contentsOf: url)
-                } catch {
-                    onError?(file, error)
-                    throw error
-                }
-                discard()
-                audioPlayer = player
-                loadedFile = file
-                loadedURL = url
-                Self.nextIdentifier += 1
-                identifier = Self.nextIdentifier
-                requestedVolume = 1
-            }
-            loadedFile = file
-            configureCallbacks(player)
-            apply(options: options, to: player)
-            player.prepareToPlay()
-            guard player.play() else { return }
-            hasStartedPlayback = true
-            isPaused = false
-            isLooping = loop
-            updateSpectrumTimer()
-            await loadMetadata(url)
-        case let .load(file, options):
-            guard let url = resolvedURL(for: file, resourceDirectory: resourceDirectory) else {
-                onError?(file, CocoaError(.fileNoSuchFile))
-                return
-            }
-            let player: SoundAudioSource
-            do {
-                player = try SoundAudioSource(contentsOf: url)
-            } catch {
-                onError?(file, error)
-                throw error
-            }
-            configureCallbacks(player)
-            discard()
-            requestedVolume = 1
-            apply(options: options, to: player)
-            player.prepareToPlay()
-            audioPlayer = player
-            loadedFile = file
-            loadedURL = url
-            Self.nextIdentifier += 1
-            identifier = Self.nextIdentifier
-            hasStartedPlayback = false
-            isPaused = false
-            isLooping = false
-            await loadMetadata(url)
-        case let .option(file, options):
-            guard file == nil || file == loadedFile, let audioPlayer else { return }
-            let wasEnabled = spectrumInterval > 0
-            let zero = spectrumZeroReferences()
-            apply(options: options, to: audioPlayer)
-            updateSpectrumTimer()
-            if wasEnabled, spectrumInterval == 0 {
-                spectrumEnvelope = .init()
-                onSpectrumEnd?()
-                if let zero {
-                    await onSpectrum?(zero)
-                }
-            }
-        case .wait:
-            while !isLooping, audioPlayer?.isPlaying == true {
-                try await Task.sleep(for: .milliseconds(50))
-            }
-        case .pause:
-            audioPlayer?.pause()
-            spectrumTask?.cancel()
-            spectrumTask = nil
-            spectrumGeneration = UUID()
-            isPaused = hasStartedPlayback
-        case .resume:
-            guard audioPlayer?.play() == true else { return }
-            hasStartedPlayback = audioPlayer != nil
-            isPaused = false
-            updateSpectrumTimer()
-        case .stop:
-            let zero = spectrumZeroReferences()
-            // Stop the audio and invalidate its old visual work before awaiting SHIORI.
-            discard()
+    func play(_ file: String, loop: Bool, options: [String]) async throws {
+        let player = try audioPlayer ?? makeAudioPlayer(file: file)
+        loadedFile = file
+        apply(options: options, to: player)
+        player.prepareToPlay()
+        if isSuspended {
+            resumesAfterSuspension = true
+        } else if !player.play() {
+            return
+        }
+        hasStartedPlayback = true
+        isPaused = false
+        isLooping = loop
+        updateSpectrumTimer()
+        await loadMetadata()
+    }
+
+    func load(_ file: String, options: [String]) async throws {
+        let player = try makeAudioPlayer(file: file)
+        apply(options: options, to: player)
+        player.prepareToPlay()
+        await loadMetadata()
+    }
+
+    func setOptions(_ options: [String]) async {
+        guard let audioPlayer else { return }
+        let wasEnabled = spectrumInterval > 0
+        let zero = spectrumZeroReferences()
+        apply(options: options, to: audioPlayer)
+        updateSpectrumTimer()
+        if wasEnabled, spectrumInterval == 0 {
+            spectrumEnvelope = .init()
+            onSpectrumEnd?()
             if let zero {
                 await onSpectrum?(zero)
             }
         }
+    }
+
+    func pause() {
+        guard hasStartedPlayback, !isPaused else { return }
+        audioPlayer?.pause()
+        spectrumTask?.cancel()
+        spectrumTask = nil
+        spectrumGeneration = UUID()
+        isPaused = true
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        if isSuspended {
+            resumesAfterSuspension = true
+        } else if audioPlayer?.play() != true {
+            return
+        }
+        isPaused = false
+        updateSpectrumTimer()
+    }
+
+    func stop() -> [Int: String]? {
+        let zero = spectrumZeroReferences()
+        discard()
+        return zero
+    }
+
+    private func makeAudioPlayer(file: String) throws -> SoundAudioSource {
+        let player: SoundAudioSource
+        do {
+            player = try SoundAudioSource(contentsOf: url)
+        } catch {
+            onError?(file, error)
+            throw error
+        }
+        discard()
+        configureCallbacks(player)
+        audioPlayer = player
+        loadedFile = file
+        Self.nextIdentifier += 1
+        identifier = Self.nextIdentifier
+        requestedVolume = 1
+        return player
     }
 
     private func configureCallbacks(_ player: SoundAudioSource) {
@@ -241,7 +395,7 @@ final class SakuraScriptSoundPlayer: NSObject {
             pendingCompletion = flag
             return
         }
-        switch Self.completionAction(isLooping: isLooping, successfully: flag) {
+        switch SakuraScriptSoundPlayer.completionAction(isLooping: isLooping, successfully: flag) {
         case .loop:
             guard let audioPlayer else { return }
             onLoop?(loadedFile)
@@ -272,11 +426,6 @@ final class SakuraScriptSoundPlayer: NSObject {
                 onError?(loadedFile, CocoaError(.fileReadCorruptFile))
             }
         }
-    }
-
-    static func completionAction(isLooping: Bool, successfully: Bool) -> CompletionAction {
-        guard successfully else { return .error }
-        return isLooping ? .loop : .stop
     }
 
     private func apply(options: [String], to player: SoundAudioSource) {
@@ -334,7 +483,7 @@ final class SakuraScriptSoundPlayer: NSObject {
         spectrumTask = nil
         spectrumGeneration = UUID()
         audioPlayer?.capturesSpectrum = spectrumInterval > 0
-        guard spectrumInterval > 0, hasStartedPlayback, !isPaused, !isSuspended, loadedURL != nil else { return }
+        guard spectrumInterval > 0, hasStartedPlayback, !isPaused, !isSuspended, isLoaded else { return }
         if spectrumWorker == nil {
             if let makeSpectrumWorker {
                 spectrumWorker = makeSpectrumWorker()
@@ -363,10 +512,10 @@ final class SakuraScriptSoundPlayer: NSObject {
 
     private func emitSpectrum(generation: UUID) async {
         guard !spectrumSkipBusy || isScriptBusy?() != true else { return }
-        guard let audioPlayer, let loadedFile, let loadedURL, let spectrumWorker else { return }
+        guard let audioPlayer, let loadedFile, let spectrumWorker else { return }
         let position = audioPlayer.currentTime
         let bands = spectrumBands
-        let frame = try? await spectrumWorker.analyze(url: loadedURL, position: position, bands: bands)
+        let frame = try? await spectrumWorker.analyze(url: url, position: position, bands: bands)
         // An actor hop can overlap pause, seek, reload, stop or a new sound.
         guard !Task.isCancelled, generation == spectrumGeneration,
               self.audioPlayer === audioPlayer, !isPaused, !isSuspended, audioPlayer.isPlaying else { return }
@@ -393,26 +542,11 @@ final class SakuraScriptSoundPlayer: NSObject {
                 4: joined(levels.dropFirst(channels)), 5: joined(peaks.dropFirst(channels)), 6: String(lastSpectrumPosition)]
     }
 
-    func propertyValue(for property: String) -> String? {
-        let key = property.lowercased()
-        if key == "currentghost.sound.count" {
-            return audioPlayer == nil ? "0" : "1"
-        }
-        let field: String
-        if key.hasPrefix("currentghost.sound.index(0).") {
-            field = String(key.dropFirst("currentghost.sound.index(0).".count))
-        } else if key.hasPrefix("currentghost.sound("),
-                  let end = property.range(of: ").", options: .backwards),
-                  String(property[property.index(property.startIndex, offsetBy: "currentghost.sound(".count) ..< end.lowerBound]) == loadedFile
-        {
-            field = String(property[end.upperBound...]).lowercased()
-        } else {
-            return nil
-        }
+    func propertyValue(for field: String) -> String? {
         guard let player = audioPlayer else { return nil }
         switch field {
         case "name": return loadedFile
-        case "path": return loadedURL?.path
+        case "path": return url.path
         case "id": return String(identifier)
         case "position": return String(Int(player.currentTime * 1000))
         case "duration": return String(Int(player.duration * 1000))
@@ -427,11 +561,11 @@ final class SakuraScriptSoundPlayer: NSObject {
         }
     }
 
-    private func loadMetadata(_ url: URL) async {
+    private func loadMetadata() async {
         guard metadata == nil else { return }
         let loadingID = identifier
         let result = await MacOSMediaInfoReader.soundMetadata(url)
-        guard identifier == loadingID, loadedURL == url else { return }
+        guard identifier == loadingID, isLoaded else { return }
         metadata = result
     }
 
@@ -477,21 +611,5 @@ final class SakuraScriptSoundPlayer: NSObject {
         }
         guard let seconds else { return nil }
         return min(duration, max(0, (isRelative ? currentTime : 0) + seconds))
-    }
-
-    private func resolvedURL(for path: String, resourceDirectory: URL?) -> URL? {
-        let normalized = path.replacingOccurrences(of: "\\", with: "/")
-        let candidate: URL
-        if normalized.hasPrefix("/") {
-            // Music-player ghosts retain absolute paths from selection/drop events.
-            candidate = URL(filePath: normalized).standardizedFileURL
-        } else {
-            guard let base = (resourceDirectory ?? resourceBaseDirectory)?.standardizedFileURL.resolvingSymlinksInPath() else { return nil }
-            candidate = base.appending(path: normalized, directoryHint: .notDirectory).standardizedFileURL.resolvingSymlinksInPath()
-            let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
-            guard candidate.path.hasPrefix(basePath) else { return nil }
-        }
-        guard FileManager.default.fileExists(atPath: candidate.path) else { return nil }
-        return candidate
     }
 }

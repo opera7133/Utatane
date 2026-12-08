@@ -2,12 +2,8 @@ import Foundation
 import Testing
 @testable import UtatanePlatformMacOS
 
-@Test @MainActor func `sound loads selected external audio and Windows separated paths`() async throws {
-    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let master = root.appending(path: "ghost/master")
-    try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    // 100 ms of mono 16-bit PCM silence; loading does not play it aloud.
+private func silentSoundWave(milliseconds: UInt32) -> Data {
+    let byteCount = milliseconds * 16
     var wave = Data()
     func text(_ value: String) {
         wave.append(contentsOf: value.utf8)
@@ -17,10 +13,20 @@ import Testing
             wave.append(UInt8(truncatingIfNeeded: value >> (8 * offset)))
         }
     }
-    text("RIFF"); integer(1636, bytes: 4); text("WAVEfmt ")
+    text("RIFF"); integer(36 + byteCount, bytes: 4); text("WAVEfmt ")
     integer(16, bytes: 4); integer(1, bytes: 2); integer(1, bytes: 2)
     integer(8000, bytes: 4); integer(16000, bytes: 4); integer(2, bytes: 2); integer(16, bytes: 2)
-    text("data"); integer(1600, bytes: 4); wave.append(Data(repeating: 0, count: 1600))
+    text("data"); integer(byteCount, bytes: 4)
+    wave.append(Data(repeating: 0, count: Int(byteCount)))
+    return wave
+}
+
+@Test @MainActor func `sound loads selected external audio and Windows separated paths`() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let master = root.appending(path: "ghost/master")
+    try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let wave = silentSoundWave(milliseconds: 100)
     let external = root.appending(path: "外部 ソング.wav")
     try wave.write(to: external)
     try wave.write(to: master.appending(path: "bundled.wav"))
@@ -71,6 +77,51 @@ import Testing
     player.handlePlaybackFinished(successfully: true)
     #expect(stopped == [external.path])
     #expect(countOnCompletion == "0")
+}
+
+@Test @MainActor func `sound effects and looping music play independently`() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "sound-mix-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let music = "music.wav"
+    let effect = "effect.wav"
+    try silentSoundWave(milliseconds: 5000).write(to: root.appending(path: music))
+    try silentSoundWave(milliseconds: 5000).write(to: root.appending(path: effect))
+    let player = SakuraScriptSoundPlayer()
+    player.resourceBaseDirectory = root
+    player.isMuted = true
+    defer { player.discard() }
+    var stopped: [String] = []
+    player.onStop = { file, _ in stopped.append(file) }
+
+    try await player.execute(.load(file: music, options: ["--volume=30"]))
+    try await player.execute(.play(file: music, loop: true, options: []))
+    let musicID = try #require(player.propertyValue(for: "currentghost.sound(music.wav).id"))
+    try await player.execute(.load(file: effect, options: []))
+    #expect(player.propertyValue(for: "currentghost.sound.index(0).preload") == "1")
+    #expect(player.propertyValue(for: "currentghost.sound.index(1).id") == musicID)
+    try await player.execute(.play(file: effect, loop: false, options: []))
+    #expect(player.propertyValue(for: "currentghost.sound.count") == "2")
+    #expect(player.propertyValue(for: "currentghost.sound(effect.wav).playing") == "1")
+    #expect(player.propertyValue(for: "currentghost.sound(music.wav).playing") == "1")
+
+    try await player.execute(.pause(file: #".\effect.wav"#))
+    #expect(player.propertyValue(for: "currentghost.sound(effect.wav).pause") == "1")
+    #expect(player.propertyValue(for: "currentghost.sound(music.wav).pause") == "0")
+    try await player.execute(.resume(file: effect))
+    #expect(player.propertyValue(for: "currentghost.sound(effect.wav).pause") == "0")
+    player.handlePlaybackFinished(successfully: true)
+    try await player.execute(.wait)
+    #expect(stopped == [effect])
+    #expect(player.propertyValue(for: "currentghost.sound.index(0).id") == musicID)
+    #expect(player.propertyValue(for: "currentghost.sound(music.wav).loop") == "1")
+
+    try await player.execute(.play(file: effect, loop: false, options: []))
+    try await player.execute(.stop(file: music))
+    #expect(player.propertyValue(for: "currentghost.sound.count") == "1")
+    #expect(player.propertyValue(for: "currentghost.sound(effect.wav).playing") == "1")
+    try await player.execute(.stop)
+    #expect(player.propertyValue(for: "currentghost.sound.count") == "0")
 }
 
 @Test @MainActor func `sound completion distinguishes loop stop and error`() {
