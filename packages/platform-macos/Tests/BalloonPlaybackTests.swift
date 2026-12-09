@@ -790,24 +790,56 @@ func `cursor moves resolve em and percent units into balloon coordinates`() asyn
     )
 
     await player.playAndWait(
-        SakuraScript(rawValue: #"先頭\_l[1em,2em]A\_l[12em,]B\_l[,@+70%]C\e"#),
+        SakuraScript(rawValue: #"先頭\_l[1em,2em]\__q[OnMode,low]A\_l[5em,]B\_l[12em,]C\__q\_l[,@+70%]D\e"#),
         balloon: makeBalloon(directory: directory),
         characterDelayMilliseconds: 0
     )
 
-    let first = try #require(
+    let (text, links) = try #require(balloonController.textAndLinks(for: 0))
+    #expect(text == "先頭\nA\tB\tC\nD")
+    #expect(links.first?.range == NSRange(location: 3, length: 5))
+    #expect(links.first?.arguments == ["low"])
+    let row = try #require(
         balloonController.textAttributes(at: 3, scope: 0)?[.paragraphStyle] as? NSParagraphStyle
     )
-    let second = try #require(
-        balloonController.textAttributes(at: 5, scope: 0)?[.paragraphStyle] as? NSParagraphStyle
+    let nextRow = try #require(
+        balloonController.textAttributes(at: 9, scope: 0)?[.paragraphStyle] as? NSParagraphStyle
     )
-    let third = try #require(
-        balloonController.textAttributes(at: 7, scope: 0)?[.paragraphStyle] as? NSParagraphStyle
+    #expect(abs(row.firstLineHeadIndent - 14) < 0.5)
+    #expect(row.tabStops.map(\.location) == [70, 168])
+    #expect(nextRow.firstLineHeadIndent > 168)
+    #expect(nextRow.paragraphSpacingBefore > 0)
+}
+
+@Test
+@MainActor
+func `cursor em coordinates follow the selected balloon surface font`() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try makePNG(width: 30, height: 40).write(to: directory.appending(path: "surface0.png"))
+    try makePNG(width: 640, height: 336).write(to: directory.appending(path: "balloons8.png"))
+    try Data("type,balloon\nfont.height,14\n".utf8).write(to: directory.appending(path: "descript.txt"))
+    try Data("font.height,21\n".utf8).write(to: directory.appending(path: "balloons8s.txt"))
+
+    let surfaceController = SurfaceWindowController()
+    try surfaceController.show(shell: ShellDefinition(directory: directory, surfaces: [:]), scope: 0, surfaceID: 0)
+    defer { surfaceController.resetContent() }
+    let balloonController = BalloonWindowController()
+    defer { balloonController.resetContent() }
+    balloonController.setDisplayScale(1, textScale: 1.25)
+    let player = SakuraScriptPlayer(surfaceWindowController: surfaceController, balloonWindowController: balloonController)
+
+    try await player.playAndWait(
+        SakuraScript(rawValue: #"\b[8]\_q\__q[OnMode,large]【アニメーション版\_l[10em,]- 320 * 200\_l[16.5em,]- 256色】\__q\_q\e"#),
+        balloon: BalloonLoader().load(from: directory),
+        characterDelayMilliseconds: 0
     )
-    #expect(abs(first.firstLineHeadIndent - 14) < 0.5)
-    #expect(abs(second.firstLineHeadIndent - 168) < 0.5)
-    #expect(third.firstLineHeadIndent > second.firstLineHeadIndent)
-    #expect(third.paragraphSpacingBefore > 0)
+
+    #expect(balloonController.textAndLinks(for: 0)?.0 == "【アニメーション版\t- 320 * 200\t- 256色】")
+    let row = try #require(balloonController.textAttributes(at: 0, scope: 0)?[.paragraphStyle] as? NSParagraphStyle)
+    #expect(row.tabStops.map(\.location) == [262.5, 433.125])
 }
 
 @Test

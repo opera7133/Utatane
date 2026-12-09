@@ -995,7 +995,9 @@ final class WindowModePresentationHost: NSObject, PresentationHosting, NSWindowD
             }
         }
         let parentView = item.kind == .speechHistory ? rootView : rootView.presentationView
-        if item.containerView.superview !== parentView {
+        if item.kind == .balloon {
+            parentView.addSubview(item.containerView, positioned: .above, relativeTo: nil)
+        } else if item.containerView.superview !== parentView {
             parentView.addSubview(item.containerView)
         }
         if item.kind == .speechHistory {

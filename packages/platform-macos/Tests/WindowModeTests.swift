@@ -607,6 +607,25 @@ func `window mode stage delegates close without disappearing first`() {
 
 @Test
 @MainActor
+func `a reopened balloon is shown above surfaces added after it`() throws {
+    let stage = WindowModePresentationHost(contentSize: NSSize(width: 240, height: 160))
+    defer { stage.window.orderOut(nil) }
+    let balloon = stage.makeItem(kind: .balloon, title: "menu", onMove: { _, _ in }, onCancel: nil)
+    balloon.show(activating: false)
+    let balloonView = try #require(stage.rootView.presentationView.subviews.first)
+    balloon.hide()
+
+    let tile = stage.makeItem(kind: .surface, title: "tile", onMove: { _, _ in }, onCancel: nil)
+    tile.show(activating: false)
+    #expect(stage.rootView.presentationView.subviews.last !== balloonView)
+
+    balloon.show(activating: false)
+    #expect(stage.rootView.presentationView.subviews.last === balloonView)
+    #expect(balloon.isVisible)
+}
+
+@Test
+@MainActor
 func `window mode screenshots can include or omit the stage background`() throws {
     let stage = WindowModePresentationHost(contentSize: NSSize(width: 20, height: 20))
     stage.setBackground(.black)

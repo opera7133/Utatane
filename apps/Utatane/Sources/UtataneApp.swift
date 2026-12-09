@@ -3098,7 +3098,8 @@ private struct UtataneRootView: View {
             markBooted(ghost)
             if let script = startupScript {
                 awaitsPresentation = true
-                scriptPlayer.play(script, balloon: loadedBalloon, onPresentationReady: {
+                scriptPlayer.play(script, balloon: loadedBalloon, onPresentationReady: { [weak ghostSession] in
+                    guard let ghostSession, session === ghostSession else { return }
                     surfaceWindowController.setPresentationHidden(isHiddenForFullScreenApp)
                     surfaceWindowController.setStartupPresentationHidden(false)
                 })

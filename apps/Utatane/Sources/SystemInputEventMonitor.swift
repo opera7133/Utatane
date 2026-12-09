@@ -83,6 +83,13 @@ final class SystemInputEventMonitor {
         }
         if event.type == .keyDown {
             onKeyPress?(keyboard.keyDown(event), canRoute ? key : nil)
+            if canRoute, key != 0, let window,
+               !(window.firstResponder is NSControl),
+               event.specialKey != .f11,
+               !(key == 0x1B && window.styleMask.contains(.fullScreen))
+            {
+                return true
+            }
         }
         return canRoute && target?.hasBinding(for: key) == true
     }

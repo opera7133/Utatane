@@ -93,6 +93,7 @@ public struct BalloonTextStyle: Sendable, Equatable {
     public var lineHeight: Double?
     public var paragraphIndent: Double?
     public var paragraphSpacingBefore: Double?
+    var leftTabStop: Double?
     public var rightTabStop: Double?
     public var bold = false
     public var italic = false
@@ -615,6 +616,29 @@ public final class BalloonWindowController {
 
     public func textContentSize(scope: Int) -> NSSize {
         presentations[scope]?.contentView.textContentSize ?? .zero
+    }
+
+    func cursorFont(
+        for textStyle: BalloonTextStyle,
+        balloon: BalloonDefinition,
+        style: Int,
+        scope: Int
+    ) -> NSFont {
+        let definition: BalloonDefinition
+        if let presentation = presentations[scope], presentation.balloon.directory == balloon.directory,
+           presentation.style == style
+        {
+            definition = presentation.balloon
+        } else {
+            let speaker: BalloonSpeaker = switch scope {
+            case 0: .sakura
+            case 1: .kero
+            default: .character(scope: scope)
+            }
+            definition = balloonLoader.effectiveDefinition(for: balloon, speaker: speaker, style: style)
+        }
+        let height = textStyle.fontHeight ?? Double(definition.fontHeight)
+        return ghostDialogueFont(named: textStyle.fontName ?? definition.fontName, size: CGFloat(height) * textScale)
     }
 
     public func updateContent(
@@ -1749,8 +1773,25 @@ private extension BalloonContentView {
             string: text,
             attributes: baseAttributes
         )
+        let source = text as NSString
+        var tabStopsByParagraph: [NSRange: [NSTextTab]] = [:]
         for run in styles where NSMaxRange(run.range) <= attributedText.length {
             attributedText.addAttributes(attributes(for: run.style), range: run.range)
+            if let tabStop = run.style.leftTabStop, run.range.length > 0 {
+                let paragraph = source.paragraphRange(for: run.range)
+                tabStopsByParagraph[paragraph, default: []].append(NSTextTab(
+                    textAlignment: .left,
+                    location: CGFloat(tabStop) * displayScale
+                ))
+            }
+        }
+        for (range, tabStops) in tabStopsByParagraph {
+            let current = attributedText.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
+                as? NSParagraphStyle
+            let paragraph = (current?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            let alignedStops = paragraph.tabStops.filter { $0.alignment != .left }
+            paragraph.tabStops = (tabStops + alignedStops).sorted { $0.location < $1.location }
+            attributedText.addAttribute(.paragraphStyle, value: paragraph, range: range)
         }
         var linkTargets: [String: BalloonTextLink] = [:]
         for (index, link) in links.enumerated() where NSMaxRange(link.range) <= attributedText.length {
@@ -1766,7 +1807,6 @@ private extension BalloonContentView {
             )
             linkTargets[token] = link
         }
-        let source = attributedText.string as NSString
         var searchRange = NSRange(location: 0, length: source.length)
         while searchRange.length > 0 {
             let range = source.range(of: "\u{FFFC}", options: [], range: searchRange)

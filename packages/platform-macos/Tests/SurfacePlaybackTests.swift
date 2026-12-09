@@ -200,6 +200,39 @@ func `renders both installed twin characters with default bindings`() throws {
 
 @Test
 @MainActor
+func `dynamic scopes use the new shell after switching shells`() throws {
+    let (defaults, positionStore) = makePositionStore()
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func makeShell(_ name: String, tileWidth: Int, tileHeight: Int) throws -> ShellDefinition {
+        let directory = root.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try makePNG(width: tileWidth * 8, height: 48).write(to: directory.appending(path: "surface0.png"))
+        try makePNG(width: tileWidth, height: tileHeight).write(to: directory.appending(path: "surface20.png"))
+        return ShellDefinition(directory: directory, surfaces: [:])
+    }
+    let largeShell = try makeShell("large", tileWidth: 80, tileHeight: 48)
+    let smallShell = try makeShell("small", tileWidth: 60, tileHeight: 36)
+    let controller = SurfaceWindowController(positionStore: positionStore)
+    defer { controller.resetContent() }
+
+    try controller.show(shell: largeShell, defaultSurfaceIDs: [0: 0])
+    try controller.changeSurface(scope: 2, to: 20)
+    #expect(controller.windowFrame(for: 2)?.size == NSSize(width: 80, height: 48))
+
+    try controller.show(shell: smallShell, defaultSurfaceIDs: [0: 0])
+    try controller.changeSurface(scope: 2, to: 20)
+    #expect(controller.windowFrame(for: 2)?.size == NSSize(width: 60, height: 36))
+
+    let reloaded = controller.captureReloadPresentation()
+    try controller.show(shell: smallShell, defaultSurfaceIDs: [0: 0], restoring: reloaded)
+    #expect(controller.surfaceID(for: 2) == 20)
+    #expect(controller.windowFrame(for: 2)?.size == NSSize(width: 60, height: 36))
+}
+
+@Test
+@MainActor
 func `renders the installed rage partner when optional element images are missing`() throws {
     let repositoryRoot = URL(filePath: #filePath)
         .deletingLastPathComponent()
@@ -1189,6 +1222,52 @@ func `embedded event can restore a hidden surface`() async throws {
 
     #expect(surfaceController.visibleScopes == [0])
     #expect(surfaceController.surfaceID(for: 0) == 5)
+}
+
+@Test
+@MainActor
+func `canceling a startup script to change shells reveals the replacement in window mode`() async throws {
+    let (defaults, positionStore) = makePositionStore()
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for surfaceID in [0, 5] {
+        try makePNG(width: 40, height: 80).write(to: directory.appending(path: "surface\(surfaceID).png"))
+    }
+    let stage = WindowModePresentationHost(contentSize: NSSize(width: 640, height: 480))
+    let surfaces = SurfaceWindowController(positionStore: positionStore, presentationHost: stage)
+    let player = SakuraScriptPlayer(
+        surfaceWindowController: surfaces,
+        balloonWindowController: BalloonWindowController(presentationHost: stage)
+    )
+    defer { surfaces.resetContent(); stage.window.orderOut(nil) }
+
+    let shell = ShellDefinition(directory: directory, surfaces: [:])
+    surfaces.setStartupPresentationHidden(true)
+    try surfaces.show(shell: shell, defaultSurfaceIDs: [0: 0])
+    player.onContentAction = { [weak player] action in
+        #expect(action == .changeShell("replacement"))
+        player?.cancel()
+        #expect(throws: Never.self) {
+            try surfaces.show(shell: shell, defaultSurfaceIDs: [0: 5])
+        }
+        #expect(stage.presentationItemViews.first?.alphaValue == 0)
+    }
+
+    var presentationReadyCount = 0
+    await player.playAndWait(
+        .init(rawValue: #"\![change,shell,replacement]\e"#),
+        balloon: makeBalloon(directory: directory),
+        onPresentationReady: {
+            presentationReadyCount += 1
+            surfaces.setStartupPresentationHidden(false)
+        }
+    )
+
+    try await requireEventually(timeout: .seconds(2)) { presentationReadyCount == 1 }
+    #expect(surfaces.surfaceID(for: 0) == 5)
+    #expect(stage.presentationItemViews.first?.alphaValue == 1)
 }
 
 @Test

@@ -574,6 +574,14 @@ public final class SakuraScriptPlayer {
         balloonWindowController.setSSTPMessage(sstpMessage)
         let effectiveCharacterDelay = characterDelayMilliseconds ?? self.characterDelayMilliseconds
         playbackTask = Task { [weak self] in
+            var presentationReady = onPresentationReady
+            @MainActor func revealPresentation() {
+                let ready = presentationReady
+                presentationReady = nil
+                ready?()
+            }
+            // A shell change or a replacement script can stop startup before its first visible frame.
+            defer { revealPresentation() }
             guard let self, await suspensionClock.waitUntilActive() else { return }
             let expanded = SakuraScript(rawValue: expandEnvironmentVariables(in: script.rawValue))
             let translation = context.flags.contains("notranslate") ? nil : await onTranslate?(expanded, context)
@@ -603,7 +611,7 @@ public final class SakuraScriptPlayer {
                 balloon: balloon,
                 characterDelayMilliseconds: effectiveCharacterDelay,
                 continuesPreviousDialogue: continuesPreviousDialogue,
-                onPresentationReady: onPresentationReady
+                revealPresentation: revealPresentation
             )
             guard !Task.isCancelled else { return }
             onTalkPlayback?(.after, effectiveScript, context)
@@ -820,10 +828,9 @@ public final class SakuraScriptPlayer {
         balloon initialBalloon: BalloonDefinition,
         characterDelayMilliseconds: Int,
         continuesPreviousDialogue: Bool,
-        onPresentationReady: (@MainActor () -> Void)? = nil
+        revealPresentation: @MainActor () -> Void
     ) async {
         var balloon = initialBalloon
-        var presentationReady = onPresentationReady
         var renderingBatch: UUID?
         func finishRenderingBatch() {
             guard let batch = renderingBatch else { return }
@@ -831,10 +838,6 @@ public final class SakuraScriptPlayer {
             renderingBatch = nil
         }
         defer { finishRenderingBatch() }
-        func revealPresentation() {
-            presentationReady?()
-            presentationReady = nil
-        }
         defer {
             if !Task.isCancelled {
                 revealPresentation()
@@ -1430,11 +1433,10 @@ public final class SakuraScriptPlayer {
                     for targetScope in targets {
                         let currentPosition = balloonWindowController.textCursorPosition(scope: targetScope)
                         let style = textStyleByScope[targetScope, default: BalloonTextStyle()]
-                        let em = style.fontHeight ?? Double(balloon.fontHeight)
-                        let font = ghostDialogueFont(
-                            named: style.fontName ?? balloon.fontName,
-                            size: CGFloat(em)
+                        let font = balloonWindowController.cursorFont(
+                            for: style, balloon: balloon, style: balloonStyleByScope[targetScope] ?? 0, scope: targetScope
                         )
+                        let em = Double(font.pointSize)
                         let lineHeight = Double(font.ascender - font.descender + font.leading)
                         func coordinateValue(
                             _ coordinate: SakuraScriptBalloonCoordinate,
@@ -1457,6 +1459,18 @@ public final class SakuraScriptPlayer {
                                 + ($0.isRelative ? currentPosition.y : 0)
                         } ?? currentPosition.y
                         let text = textByScope[targetScope, default: ""]
+                        if x != nil, y == nil, targetX > currentPosition.x, !text.isEmpty, !text.hasSuffix("\n") {
+                            textByScope[targetScope, default: ""].append("\t")
+                            var tabStyle = style
+                            tabStyle.leftTabStop = targetX
+                            styleRunsByScope[targetScope, default: []].append(BalloonTextStyleRun(
+                                range: NSRange(location: text.utf16.count, length: 1),
+                                style: tabStyle
+                            ))
+                            try activateIfNeeded(scope: targetScope)
+                            updateContent(scope: targetScope)
+                            continue
+                        }
                         let movesBackwardOnSameLine = x?.isRelative == false
                             && y?.isRelative == false
                             && abs(targetY - currentPosition.y) < 1

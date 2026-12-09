@@ -676,6 +676,9 @@ public final class SurfaceWindowController {
             ?? shell.defaultBindGroups
 
         let surfaces = defaultSurfaceIDs.merging(presentation?.surfaces ?? [:]) { _, restored in restored }
+        for scope in characters.keys.filter({ surfaces[$0] == nil }) {
+            characters.removeValue(forKey: scope)?.discard()
+        }
         for (scope, surfaceID) in surfaces.sorted(by: { $0.key < $1.key }) {
             do {
                 let character = characterController(for: scope)
@@ -689,7 +692,7 @@ public final class SurfaceWindowController {
                 character.setPresentationHidden(presentationHidden || startupPresentationHidden)
                 placeInitialWindow(for: scope)
             } catch where scope != 0 {
-                continue
+                characters.removeValue(forKey: scope)?.discard()
             }
         }
         if !shell.zOrder.isEmpty {
