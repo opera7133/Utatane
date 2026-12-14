@@ -19,21 +19,24 @@ enum AIAPIKeyStore {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func save(_ value: String, account: String = "default") {
+    @discardableResult
+    static func save(_ value: String, account: String = "default") -> Bool {
         let key: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
         if value.isEmpty {
-            SecItemDelete(key as CFDictionary)
-            return
+            let status = SecItemDelete(key as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
         }
         let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
-        if SecItemUpdate(key as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
+        let status = SecItemUpdate(key as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
             var insertion = key
             insertion[kSecValueData as String] = Data(value.utf8)
-            SecItemAdd(insertion as CFDictionary, nil)
+            return SecItemAdd(insertion as CFDictionary, nil) == errSecSuccess
         }
+        return status == errSecSuccess
     }
 }

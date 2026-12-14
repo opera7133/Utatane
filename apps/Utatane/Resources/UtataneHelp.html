@@ -522,40 +522,32 @@ pre code { padding: 0; }
 <ul>
 <li>プロバイダー: <code>OpenAI Realtime</code>または<code>OpenAI Realtime互換</code>を選びます。</li>
 <li>モデル: 接続先が提供するモデルID。OpenAIでは<code>gpt-realtime</code>などです。</li>
-<li>Voice: 接続先が受け付ける声のIDを入力します。</li>
+<li>Voice: 接続先が受け付ける声のIDを入力します。空欄の場合は接続先の既定の声を使います。</li>
 <li>Base URL: OpenAIでは空欄にできます。互換APIではサービスのURLを入力します。</li>
-<li>APIキー: 接続先のAPIキーを入力します。macOSのKeychainに保存し、WebViewやゴーストのデータには渡しません。</li>
+<li>APIキー: 選択中の接続先のキーを入力します。Utataneは接続先ごとにキーをmacOSのKeychainに保存し、本体からの認証通信に使います。</li>
+<li>話し方: 任意で指示を入力できます。たとえば「日本語で、返事は短め」と入力すると、通話の開始時に接続先へ送ります。</li>
 </ul>
 <ol>
 <li>右クリックの「機能」→「音声」→「リアルタイム音声会話…」を開きます。</li>
 <li>「会話を開始」を押します。この時点でマイクを使い始めます。</li>
-<li>会話画面で接続状態とマイク入力を確認し、話しかけます。</li>
+<li>会話画面で接続状態を確認し、話しかけます。「ミュート」を押すと通話中の送信音声が無音になります。スライダーで返事の音量を調整できます。</li>
+<li>「終了」を押すか、会話ウィンドウを閉じると、通話とマイクの使用が終わります。設定を変えたときは、会話ウィンドウを開き直すと反映されます。</li>
 </ol>
 <p>設定画面を開くだけで、いきなり会話が始まることはありません。</p>
 <h3 id="use-realtime-voice-通信">通信</h3>
 <p>接続先の実装を確認する人向けの説明です。普段の利用では、この節の設定を追加する必要はありません。</p>
-<p>接続開始時に、<code>POST /v1/realtime/calls</code>へ<code>sdp</code>と<code>session</code>をmultipart形式で送ります。<code>session</code>には<code>type: realtime</code>、モデル、出力音声のVoiceを含めます。</p>
+<p>接続開始時に、<code>POST /v1/realtime/calls</code>へ<code>sdp</code>と<code>session</code>をmultipart形式で送ります。<code>session</code>には<code>type: realtime</code>とモデルを含めます。声と話し方を指定した場合は、それぞれ <code>audio.output.voice</code> と <code>instructions</code> に含めます。</p>
 <p>APIキーを付けるHTTP通信はmacOS側の<code>URLSession</code>で行います。この通信について、接続先がブラウザ向けのCORSヘッダーを返す必要はありません。</p>
-<p>音声と<code>oai-events</code> DataChannelは、WKWebViewのWebRTC接続を使います。APIキーはWebViewへ渡しません。終了時は、call IDを取得できていれば<code>POST /v1/realtime/calls/{call_id}/hangup</code>を送ります。</p>
+<p>会話画面はmacOS標準のウィンドウです。音声と<code>oai-events</code> DataChannelには、ウィンドウの裏側でWKWebViewのWebRTC接続を使います。終了時は、call IDを取得できていれば<code>POST /v1/realtime/calls/{call_id}/hangup</code>を送ります。接続の詳細はデバッグログの <code>Realtime</code> カテゴリで確認できます。</p>
 <h3 id="use-realtime-voice-ゴーストとの連携">ゴーストとの連携</h3>
-<p>AIの返事は、音声だけでなく現在のゴーストのバルーンにも表示します。文章が届くたびに表示を更新し、最後に確定した文章へ置き換えます。受け取った文章をSakuraScriptの命令として実行することはありません。</p>
+<p>AIの返事は、音声と現在のゴーストのバルーンに表示します。文章が届くたびに表示を更新し、長い返事では直近の部分を表示します。受け取った文章はバルーンにテキストとして表示します。</p>
 <p>表示に使うイベントは<code>response.audio_transcript.delta</code>、<code>response.output_audio_transcript.delta</code>と、それぞれの<code>done</code>です。</p>
-<p>自分が話した内容の文字起こしは、ログと返事までの時間の計測に使います。バルーンには表示しません。対応するイベントは<code>conversation.item.input_audio_transcription.delta</code>と<code>completed</code>です。</p>
-<p>会話画面では、次の状態を確認できます。</p>
-<ul>
-<li>マイク入力レベル。−25 dBFS以上を「入力あり」と表示します。あくまで表示の目安で、小さい音を送信から除外するものではありません。</li>
-<li>WebRTC RTT。接続の往復にかかる時間です。</li>
-<li>応答遅延。話し終わってから、AIの最初の文字起こしが届くまでの時間です。</li>
-<li>出力音量。Web Audio Gainで50〜500%に調整できます。</li>
-</ul>
-<p>ゴースト制作者は、<code>ghost/master/realtime.json</code>で会話中の表情を指定できます。設定がない場合や読み取れない場合は、表情を変更しません。</p>
-<ul>
-<li><code>thinking</code>: <code>response.created</code>を受け取り、返事を作り始めたときの表情です。</li>
-<li><code>speaking</code>: 音声の文字起こしが届き始めたときの表情です。</li>
-<li>応答が完了すると、会話前のサーフェスへ戻ります。</li>
-</ul>
+<h3 id="use-realtime-voice-ゴーストごとの話し方と表情">ゴーストごとの話し方と表情</h3>
+<p>ゴーストの <code>ghost/master/realtime.json</code> に <code>instructions</code> を書くと、会話を始めるときにゴーストごとの話し方を接続先へ送ります。本体設定の「話し方」はその後に追加されます。手元のAIエージェントを使う場合は、ゴーストの紹介文と台詞辞書を資料にして、一人称・呼び方・口調をまとめた下記形式のファイルを作るよう依頼できます。WebのAIで作る場合も、必要な紹介文と台詞の抜粋から同じ形式で作れます。</p>
+<p><code>expressions</code> は任意です。指定すると、<code>thinking</code> のサーフェスは返事を作り始めたときに、<code>speaking</code> のサーフェスは音声を再生している間に使います。番号は使用中のシェルに合わせます。AIの声が止まるか通話が終わると、元のサーフェスへ戻ります。</p>
 <pre><code class="language-json">{
   &quot;version&quot;: 1,
+  &quot;instructions&quot;: &quot;一人称は私。相手はお兄と呼ぶ。短くくだけた日本語で話す。&quot;,
   &quot;expressions&quot;: {
     &quot;thinking&quot;: 9,
     &quot;speaking&quot;: 0

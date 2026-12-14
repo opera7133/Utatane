@@ -16,6 +16,6 @@ placeholders as the Japanese source strings.
 
 The check also detects Japanese literal UI keys missing from the JSON files in the app
 and macOS platform sources. Interpolated strings and dynamically built labels still need
-manual review. RealtimeVoice.html receives translated public UI strings from the native
-controller before its script runs; it uses the app language, not the browser language.
-Run `node --test Scripts/test-realtime-voice.cjs` to check the page in all five languages.
+manual review. The Realtime voice window localizes its native SwiftUI controls through
+the same catalog. Run `node --test Scripts/test-realtime-voice.cjs` to check the
+WebRTC transport and its bridge to the native window.

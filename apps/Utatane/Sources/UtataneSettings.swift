@@ -352,6 +352,9 @@ final class UtataneSettingsStore: ObservableObject {
         static let realtimeModel = "realtime.model"
         static let realtimeVoice = "realtime.voice"
         static let realtimeBaseURL = "realtime.baseURL"
+        static let realtimeInstructions = "realtime.instructions"
+        static let realtimeKeyMigrated = "realtime.endpointKeyMigrated"
+        static let realtimeLegacyKeyAccount = "realtime.legacyKeyAccount"
     }
 
     @Published var automaticHeadlineRefresh: Bool {
@@ -590,7 +593,10 @@ final class UtataneSettingsStore: ObservableObject {
     }
 
     @Published var realtimeProvider: RealtimeProviderKind {
-        didSet { defaults.set(realtimeProvider.rawValue, forKey: Key.realtimeProvider) }
+        didSet {
+            defaults.set(realtimeProvider.rawValue, forKey: Key.realtimeProvider)
+            reloadRealtimeAPIKey()
+        }
     }
 
     @Published var realtimeModel: String {
@@ -602,11 +608,50 @@ final class UtataneSettingsStore: ObservableObject {
     }
 
     @Published var realtimeBaseURL: String {
-        didSet { defaults.set(realtimeBaseURL, forKey: Key.realtimeBaseURL) }
+        didSet {
+            defaults.set(realtimeBaseURL, forKey: Key.realtimeBaseURL)
+            reloadRealtimeAPIKey()
+        }
     }
 
-    @Published var realtimeAPIKey: String {
-        didSet { AIAPIKeyStore.save(realtimeAPIKey, account: "realtime") }
+    @Published var realtimeInstructions: String {
+        didSet { defaults.set(realtimeInstructions, forKey: Key.realtimeInstructions) }
+    }
+
+    @Published private(set) var realtimeAPIKey = ""
+    private var realtimeKeyAccount: String?
+
+    var realtimeEndpoint: URL? {
+        RealtimeAPIConfiguration.resolveBaseURL(realtimeBaseURL, provider: realtimeProvider)
+    }
+
+    func setRealtimeAPIKey(_ value: String) {
+        guard let realtimeKeyAccount else { return }
+        realtimeAPIKey = value
+        AIAPIKeyStore.save(value, account: realtimeKeyAccount)
+    }
+
+    private func reloadRealtimeAPIKey(migrateLegacyKey: Bool = false) {
+        let account = realtimeEndpoint.map { "realtime:\(RealtimeCallRequestBuilder.callsURL(baseURL: $0).absoluteString)" }
+        guard account != realtimeKeyAccount || migrateLegacyKey else { return }
+        realtimeKeyAccount = account
+        realtimeAPIKey = account.map { AIAPIKeyStore.load(account: $0) } ?? ""
+        guard migrateLegacyKey, !defaults.bool(forKey: Key.realtimeKeyMigrated) else { return }
+        if defaults.string(forKey: Key.realtimeLegacyKeyAccount) == nil {
+            defaults.set(account ?? "", forKey: Key.realtimeLegacyKeyAccount)
+        }
+        if let account, account == defaults.string(forKey: Key.realtimeLegacyKeyAccount), realtimeAPIKey.isEmpty {
+            let legacyKey = AIAPIKeyStore.load(account: "realtime")
+            if !legacyKey.isEmpty {
+                guard AIAPIKeyStore.save(legacyKey, account: account) else {
+                    // Preserve the current session's access if Keychain rejects the copy.
+                    realtimeAPIKey = legacyKey
+                    return
+                }
+                realtimeAPIKey = legacyKey
+            }
+        }
+        defaults.set(true, forKey: Key.realtimeKeyMigrated)
     }
 
     @Published var selectedPane: Pane = .general
@@ -728,13 +773,15 @@ final class UtataneSettingsStore: ObservableObject {
         aiModel = defaults.string(forKey: Key.aiModel) ?? "llama3.2"
         aiBaseURL = defaults.string(forKey: Key.aiBaseURL) ?? ""
         aiAPIKey = AIAPIKeyStore.load()
-        realtimeProvider = RealtimeProviderKind(
+        let savedRealtimeProvider = RealtimeProviderKind(
             rawValue: defaults.string(forKey: Key.realtimeProvider) ?? ""
         ) ?? .openAI
+        realtimeProvider = savedRealtimeProvider
         realtimeModel = defaults.string(forKey: Key.realtimeModel) ?? "gpt-realtime"
-        realtimeVoice = defaults.string(forKey: Key.realtimeVoice) ?? "alloy"
+        realtimeVoice = defaults.string(forKey: Key.realtimeVoice) ?? (savedRealtimeProvider == .openAI ? "alloy" : "")
         realtimeBaseURL = defaults.string(forKey: Key.realtimeBaseURL) ?? ""
-        realtimeAPIKey = AIAPIKeyStore.load(account: "realtime")
+        realtimeInstructions = defaults.string(forKey: Key.realtimeInstructions) ?? ""
+        reloadRealtimeAPIKey(migrateLegacyKey: true)
         Self.apply(appLanguage, to: defaults)
     }
 
@@ -1269,9 +1316,15 @@ struct UtataneSettingsView: View {
                                 Text("OpenAI Realtime互換").tag(RealtimeProviderKind.openAICompatible)
                             }
                             TextField("モデル", text: $settings.realtimeModel)
-                            TextField("Voice", text: $settings.realtimeVoice)
+                            TextField("Voice（空欄で接続先のデフォルト）", text: $settings.realtimeVoice)
                             TextField("Base URL", text: $settings.realtimeBaseURL)
-                            SecureField("APIキー（Keychainに保存）", text: $settings.realtimeAPIKey)
+                            SecureField("APIキー（Keychainに保存）", text: Binding(
+                                get: { settings.realtimeAPIKey },
+                                set: { settings.setRealtimeAPIKey($0) }
+                            ))
+                            .disabled(settings.realtimeEndpoint == nil)
+                            TextField("話し方（任意）", text: $settings.realtimeInstructions, axis: .vertical)
+                                .lineLimit(2 ... 5)
                             Text("OpenAIではBase URLを空にできる。互換APIではサービスのURLを設定する。設定値は配布するゴーストへ保存されない。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

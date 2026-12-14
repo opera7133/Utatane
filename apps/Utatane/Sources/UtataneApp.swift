@@ -2231,6 +2231,7 @@ private struct UtataneRootView: View {
     }
 
     private func closeCurrentGhost(reason: GhostStopReason, isReload: Bool = false) async -> String {
+        realtimeVoiceWindowController?.close()
         guard let activeSession = session else { return "" }
         if let ghost = currentGhost {
             GhostUsageHistory.store.end(ghost.rootDirectory.path)
@@ -6025,39 +6026,46 @@ private struct UtataneRootView: View {
             NSApplication.shared.activate(ignoringOtherApps: true)
             return
         }
-        let configuredBaseURL = networkSettings.realtimeBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseURL = configuredBaseURL.isEmpty
-            ? RealtimeAPIConfiguration.defaultBaseURL(for: networkSettings.realtimeProvider)
-            : URL(string: configuredBaseURL)
-        guard let baseURL else {
+        guard let baseURL = networkSettings.realtimeEndpoint else {
             showError(String(localized: "Realtime APIのBase URLを設定して。"))
             return
         }
-        guard !networkSettings.realtimeModel.isEmpty, !networkSettings.realtimeVoice.isEmpty else {
-            showError(String(localized: "Realtime APIのモデルとVoiceを設定して。"))
+        let model = networkSettings.realtimeModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else {
+            showError(String(localized: "Realtime APIのモデルを設定して。"))
             return
         }
-        guard !networkSettings.realtimeAPIKey.isEmpty else {
+        let apiKey = networkSettings.realtimeAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !apiKey.isEmpty else {
             showError(String(localized: "Realtime APIキーを設定して。"))
             return
         }
-        let configuration = RealtimeAPIConfiguration(
-            provider: networkSettings.realtimeProvider,
-            baseURL: baseURL,
-            model: networkSettings.realtimeModel,
-            voice: networkSettings.realtimeVoice,
-            apiKey: networkSettings.realtimeAPIKey
-        )
-        let controller = RealtimeVoiceWindowController(configuration: configuration)
         let realtimeManifest = currentGhost.map {
             RealtimeGhostManifestLoader.loadIfPresent(
                 masterDirectoryURL: $0.rootDirectory.appending(path: "ghost/master", directoryHint: .isDirectory)
             )
         } ?? nil
+        let ghostInstructions = realtimeManifest?.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let instructions = [ghostInstructions, networkSettings.realtimeInstructions.trimmingCharacters(in: .whitespacesAndNewlines)]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        let configuration = RealtimeAPIConfiguration(
+            provider: networkSettings.realtimeProvider,
+            baseURL: baseURL,
+            model: model,
+            voice: networkSettings.realtimeVoice.trimmingCharacters(in: .whitespacesAndNewlines),
+            apiKey: apiKey,
+            instructions: instructions
+        )
+        let controller = RealtimeVoiceWindowController(
+            configuration: configuration,
+            ghostProfileName: ghostInstructions.isEmpty ? nil : currentGhost?.name
+        )
         var surfaceBeforeRealtimeResponse: Int?
-        controller.onAssistantTranscript = { update in
+        var realtimeSurface: Int?
+        controller.onAssistantTranscript = { caption in
             guard let balloon else { return }
-            let escaped = AIPersonalityEngine.escape("AI：" + update.text)
+            let escaped = AIPersonalityEngine.escape("AI：" + caption)
             scriptPlayer.play(
                 SakuraScript(rawValue: "\\0\(escaped)\\e"),
                 balloon: balloon,
@@ -6065,17 +6073,22 @@ private struct UtataneRootView: View {
             )
         }
         controller.onExpressionChange = { expression in
+            let currentSurface = surfaceWindowController.surfaceID(for: 0)
             switch expression {
             case .thinking, .speaking:
-                guard let surface = realtimeManifest?.expressions[expression] else { return }
-                if surfaceBeforeRealtimeResponse == nil {
-                    surfaceBeforeRealtimeResponse = surfaceWindowController.surfaceID(for: 0)
+                guard let surface = realtimeManifest?.expressions[expression], surface != currentSurface else { return }
+                if currentSurface != realtimeSurface || realtimeSurface == nil {
+                    surfaceBeforeRealtimeResponse = currentSurface
                 }
-                try? surfaceWindowController.changeSurface(scope: 0, to: surface)
+                if (try? surfaceWindowController.changeSurface(scope: 0, to: surface)) != nil {
+                    realtimeSurface = surface
+                }
             case .restore:
-                guard let surface = surfaceBeforeRealtimeResponse else { return }
+                if let surface = surfaceBeforeRealtimeResponse, currentSurface == realtimeSurface {
+                    try? surfaceWindowController.changeSurface(scope: 0, to: surface)
+                }
                 surfaceBeforeRealtimeResponse = nil
-                try? surfaceWindowController.changeSurface(scope: 0, to: surface)
+                realtimeSurface = nil
             }
         }
         controller.onError = { message in

@@ -11,19 +11,22 @@ public struct RealtimeAPIConfiguration: Sendable, Equatable {
     public let model: String
     public let voice: String
     public let apiKey: String
+    public let instructions: String
 
     public init(
         provider: RealtimeProviderKind,
         baseURL: URL,
         model: String,
         voice: String,
-        apiKey: String
+        apiKey: String,
+        instructions: String = ""
     ) {
         self.provider = provider
         self.baseURL = baseURL
         self.model = model
         self.voice = voice
         self.apiKey = apiKey
+        self.instructions = instructions
     }
 
     public static func defaultBaseURL(for provider: RealtimeProviderKind) -> URL? {
@@ -33,6 +36,25 @@ public struct RealtimeAPIConfiguration: Sendable, Equatable {
         case .openAICompatible:
             nil
         }
+    }
+
+    public static func resolveBaseURL(_ value: String, provider: RealtimeProviderKind) -> URL? {
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty {
+            return defaultBaseURL(for: provider)
+        }
+        guard var components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil
+        else { return nil }
+        components.scheme = scheme
+        components.host = host
+        if (scheme == "https" && components.port == 443) || (scheme == "http" && components.port == 80) {
+            components.port = nil
+        }
+        return components.url
     }
 }
 
@@ -49,13 +71,14 @@ public struct RealtimeCall: Sendable, Equatable {
 public enum RealtimeAPIError: LocalizedError, Equatable {
     case missingAPIKey
     case invalidResponse
+    case invalidAnswer(callID: String?)
     case httpStatus(Int, String)
 
     public var errorDescription: String? {
         switch self {
         case .missingAPIKey:
             "Realtime APIキーが設定されていない。"
-        case .invalidResponse:
+        case .invalidResponse, .invalidAnswer:
             "Realtime APIから不正な応答を受信した。"
         case let .httpStatus(status, message):
             "Realtime APIエラー（HTTP \(status)）: \(message)"
@@ -78,7 +101,8 @@ public struct RealtimeAPIClient: Sendable {
             baseURL: configuration.baseURL,
             model: configuration.model,
             voice: configuration.voice,
-            offerSDP: offerSDP
+            offerSDP: offerSDP,
+            instructions: configuration.instructions
         )
         var request = URLRequest(url: requestData.url)
         request.httpMethod = "POST"
@@ -95,11 +119,11 @@ public struct RealtimeAPIClient: Sendable {
                 String(decoding: data.prefix(4096), as: UTF8.self)
             )
         }
-        guard let answer = String(data: data, encoding: .utf8), !answer.isEmpty else {
-            throw RealtimeAPIError.invalidResponse
+        let callID = Self.callID(fromLocation: http.value(forHTTPHeaderField: "Location"))
+            ?? http.value(forHTTPHeaderField: "X-Realtime-Session-ID")
+        guard let answer = String(data: data, encoding: .utf8), answer.hasPrefix("v=0") else {
+            throw RealtimeAPIError.invalidAnswer(callID: callID)
         }
-        let callID = http.value(forHTTPHeaderField: "X-Realtime-Session-ID")
-            ?? Self.callID(fromLocation: http.value(forHTTPHeaderField: "Location"))
         return RealtimeCall(answerSDP: answer, id: callID)
     }
 
@@ -114,6 +138,11 @@ public struct RealtimeAPIClient: Sendable {
         request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw RealtimeAPIError.invalidResponse }
+        if http.statusCode == 503,
+           (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error.code == "session_cleanup_failed"
+        {
+            return
+        }
         guard (200 ... 299).contains(http.statusCode) || http.statusCode == 404 else {
             throw RealtimeAPIError.httpStatus(
                 http.statusCode,
@@ -123,8 +152,18 @@ public struct RealtimeAPIClient: Sendable {
     }
 
     private static func callID(fromLocation location: String?) -> String? {
-        guard let location, let component = location.split(separator: "/").last else { return nil }
-        return String(component)
+        guard let location, let path = URLComponents(string: location)?.path else { return nil }
+        let parts = path.split(separator: "/")
+        guard parts.count >= 2, parts.dropLast().last == "calls" else { return nil }
+        return parts.last.map(String.init)
+    }
+
+    private struct ErrorResponse: Decodable {
+        struct Detail: Decodable {
+            let code: String
+        }
+
+        let error: Detail
     }
 }
 
@@ -151,13 +190,19 @@ public enum RealtimeCallRequestBuilder {
         model: String,
         voice: String,
         offerSDP: String,
+        instructions: String = "",
         boundary: String = "UtataneRealtimeBoundary-\(UUID().uuidString)"
     ) throws -> RequestData {
-        let session: [String: Any] = [
+        var session: [String: Any] = [
             "type": "realtime",
-            "model": model,
-            "audio": ["output": ["voice": voice]]
+            "model": model
         ]
+        if !voice.isEmpty {
+            session["audio"] = ["output": ["voice": voice]]
+        }
+        if !instructions.isEmpty {
+            session["instructions"] = instructions
+        }
         let sessionData = try JSONSerialization.data(withJSONObject: session, options: [.sortedKeys])
         var body = Data()
         appendPart(name: "sdp", contentType: "application/sdp", data: Data(offerSDP.utf8), boundary: boundary, to: &body)

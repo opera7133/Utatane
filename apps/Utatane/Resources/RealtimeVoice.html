@@ -2,240 +2,214 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-    body { margin: 0; padding: 24px; background: Canvas; color: CanvasText; }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    p { color: GrayText; line-height: 1.5; }
-    .buttons { display: flex; gap: 10px; margin: 20px 0; }
-    button { appearance: none; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; color: white; background: #356cf0; }
-    button.secondary { background: #666; }
-    button:disabled { opacity: .45; }
-    #status { padding: 12px; border-radius: 8px; background: color-mix(in srgb, CanvasText 8%, Canvas); }
-    .metrics { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; margin: 14px 0; }
-    meter, input[type="range"] { width: 100%; }
-    #latency { grid-column: 1 / -1; color: GrayText; }
-    #events { height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: color-mix(in srgb, CanvasText 6%, Canvas); font: 11px/1.45 ui-monospace, monospace; }
-    audio { width: 100%; margin: 16px 0; }
-  </style>
+  <title>Realtime WebRTC</title>
 </head>
 <body>
-  <h1 data-i18n="リアルタイム音声会話">リアルタイム音声会話</h1>
-  <p data-i18n="マイク音声は設定中のRealtime APIへ送信される。APIキーはこの画面には渡されない。">マイク音声は設定中のRealtime APIへ送信される。APIキーはこの画面には渡されない。</p>
-  <div class="buttons">
-    <button id="start" data-i18n="会話を開始">会話を開始</button>
-    <button id="stop" class="secondary" disabled data-i18n="終了">終了</button>
-  </div>
-  <div id="status" data-i18n="未接続">未接続</div>
-  <div class="metrics">
-    <label for="inputLevel" data-i18n="入力">入力</label><meter id="inputLevel" min="-60" max="0" low="-40" high="-25" optimum="-18" value="-60"></meter><span id="inputDb">−∞ dBFS（小さい）</span>
-    <label for="outputGain" data-i18n="出力">出力</label><input id="outputGain" type="range" min="50" max="500" step="10" value="250"><span id="outputGainValue">250%</span>
-    <span id="latency">応答遅延: — / WebRTC RTT: —</span>
-  </div>
-  <audio id="audio" autoplay muted></audio>
-  <pre id="events"></pre>
+<script>
+  const bridge = window.webkit.messageHandlers.realtime;
+  let current = null;
 
-  <script>
-    const localization = window.utataneRealtimeLocalization;
-    const t = (key) => localization?.strings?.[key] ?? key;
-    document.documentElement.lang = localization?.language ?? 'ja';
-    document.querySelectorAll('[data-i18n]').forEach((element) => {
-      element.textContent = t(element.dataset.i18n);
+  function post(attempt, type, fields = {}) {
+    bridge.postMessage({ ...fields, type, attemptID: attempt.id });
+  }
+
+  function waitForICE(pc, signal) {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => finish(new Error('ICE gathering timed out')), 10000);
+      function finish(error) {
+        clearTimeout(timeout);
+        pc.removeEventListener('icegatheringstatechange', changed);
+        signal.removeEventListener('abort', cancelled);
+        if (error) reject(error);
+        else resolve();
+      }
+      function changed() {
+        if (pc.iceGatheringState === 'complete') finish();
+      }
+      function cancelled() { finish(signal.reason); }
+      pc.addEventListener('icegatheringstatechange', changed);
+      signal.addEventListener('abort', cancelled, { once: true });
+      changed();
     });
-    const bridge = window.webkit.messageHandlers.realtime;
-    const startButton = document.querySelector('#start');
-    const stopButton = document.querySelector('#stop');
-    const statusView = document.querySelector('#status');
-    const eventsView = document.querySelector('#events');
-    const audioView = document.querySelector('#audio');
-    const inputLevelView = document.querySelector('#inputLevel');
-    const inputDbView = document.querySelector('#inputDb');
-    const outputGainView = document.querySelector('#outputGain');
-    const outputGainValue = document.querySelector('#outputGainValue');
-    const latencyView = document.querySelector('#latency');
-    let peerConnection = null;
-    let microphone = null;
-    let callID = '';
-    let audioContext = null;
-    let outputGain = null;
-    let meterFrame = 0;
-    let statsTimer = 0;
-    let turnEndedAt = 0;
-    let responseLatency = null;
-    let roundTripTime = null;
-    let smoothedInputRms = 0;
-    const inputDetectionThresholdDb = -25;
+  }
 
-    function post(message) { bridge.postMessage(message); }
-    function status(message) { statusView.textContent = message; }
-    function log(label, value) {
-      const body = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-      eventsView.textContent += `[${new Date().toLocaleTimeString()}] ${label}\n${body}\n\n`;
-      eventsView.scrollTop = eventsView.scrollHeight;
+  function watchRemoteActivity(attempt, track) {
+    const context = attempt.audio;
+    const source = context.createMediaStreamSource(new MediaStream([track]));
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(attempt.gain);
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let lastSoundAt = -Infinity;
+    let speaking = false;
+    attempt.meterTimer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += sample * sample;
+      const now = performance.now();
+      if (Math.sqrt(sum / samples.length) > 0.006) lastSoundAt = now;
+      const active = now - lastSoundAt < 350;
+      if (active !== speaking) {
+        speaking = active;
+        post(attempt, 'speaking', { active });
+      }
+    }, 50);
+  }
+
+  function updateConnectionState(attempt) {
+    if (current !== attempt) return;
+    const state = attempt.pc.connectionState;
+    post(attempt, 'diagnostic', { message: 'WebRTC: ' + state });
+    if (state === 'failed' || state === 'closed') {
+      finish(attempt, 'failed');
+    } else if (state === 'disconnected') {
+      post(attempt, 'status', { status: 'reconnecting' });
+      attempt.disconnectTimer ??= setTimeout(() => finish(attempt, 'disconnected'), 8000);
+    } else if (state === 'connected' && attempt.channel.readyState === 'open') {
+      clearTimeout(attempt.connectTimer);
+      clearTimeout(attempt.disconnectTimer);
+      attempt.disconnectTimer = null;
+      post(attempt, 'status', { status: 'connected' });
     }
-    function waitForICE(pc) {
-      if (pc.iceGatheringState === 'complete') return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error(t('ICE候補の収集がタイムアウトした'))), 10000);
-        pc.addEventListener('icegatheringstatechange', function changed() {
-          if (pc.iceGatheringState !== 'complete') return;
-          pc.removeEventListener('icegatheringstatechange', changed);
-          clearTimeout(timeout);
-          resolve();
-        });
+  }
+
+  function handleEvent(attempt, data) {
+    if (current !== attempt) return;
+    let event;
+    try { event = JSON.parse(data); }
+    catch { return; }
+    if (!event || typeof event.type !== 'string') return;
+    switch (event.type) {
+      case 'session.time_limit.warning':
+        post(attempt, 'status', { status: 'timeLimitWarning' });
+        break;
+      case 'session.closed':
+        finish(attempt, {
+          time_limit: 'timeLimit',
+          insufficient_credit: 'insufficientCredit',
+        }[event.reason] ?? 'closed');
+        break;
+      case 'error': {
+        const code = event.error?.code;
+        post(attempt, 'diagnostic', { message: 'Realtime event error: ' + (code ?? 'unknown') });
+        if (code === 'insufficient_credit') finish(attempt, 'insufficientCredit');
+        break;
+      }
+      case 'session.created':
+      case 'response.created':
+      case 'response.done':
+      case 'response.cancelled':
+      case 'response.output_audio_transcript.delta':
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.delta':
+      case 'response.audio_transcript.done':
+        post(attempt, 'event', { event });
+        break;
+    }
+  }
+
+  async function start({ attemptID, volume }) {
+    if (current) return;
+    const attempt = { id: attemptID, abort: new AbortController(), volume };
+    current = attempt;
+    try {
+      const audio = new AudioContext();
+      attempt.audio = audio;
+      const playbackReady = audio.resume();
+      playbackReady.catch(() => {}); // Permission may still be pending when the user ends the call.
+      const microphone = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
       });
-    }
-    function updateLatency() {
-      const response = responseLatency == null ? '—' : `${Math.round(responseLatency)} ms`;
-      const rtt = roundTripTime == null ? '—' : `${Math.round(roundTripTime * 1000)} ms`;
-      latencyView.textContent = `${t('応答遅延')}: ${response} / WebRTC RTT: ${rtt}`;
-    }
-    function startInputMeter(stream) {
-      const source = audioContext.createMediaStreamSource(stream);
-      const analyser = audioContext.createAnalyser();
-      analyser.fftSize = 1024;
-      source.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      const draw = () => {
-        analyser.getFloatTimeDomainData(samples);
-        let sum = 0;
-        for (const sample of samples) sum += sample * sample;
-        const rms = Math.sqrt(sum / samples.length);
-        smoothedInputRms = Math.max(rms, smoothedInputRms * 0.92);
-        const db = smoothedInputRms > 0.00001 ? 20 * Math.log10(smoothedInputRms) : -Infinity;
-        const detected = db >= inputDetectionThresholdDb;
-        inputLevelView.value = Number.isFinite(db) ? Math.max(-60, db) : -60;
-        inputDbView.textContent = Number.isFinite(db)
-          ? `${db.toFixed(1)} dBFS (${t(detected ? '入力あり' : '小さい')})`
-          : `−∞ dBFS (${t('小さい')})`;
-        meterFrame = requestAnimationFrame(draw);
-      };
-      draw();
-    }
-    async function updateStats(pc) {
-      for (const report of (await pc.getStats()).values()) {
-        if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.currentRoundTripTime != null) {
-          roundTripTime = report.currentRoundTripTime;
+      if (current !== attempt) {
+        microphone.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      attempt.microphone = microphone;
+      await playbackReady;
+      if (current !== attempt) return;
+
+      const gain = audio.createGain();
+      attempt.gain = gain;
+      gain.gain.value = attempt.volume / 100;
+      gain.connect(audio.destination);
+      const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
+      attempt.pc = pc;
+      microphone.getAudioTracks().forEach((track) => pc.addTrack(track, microphone));
+      pc.addEventListener('track', ({ track }) => {
+        if (current === attempt && track.kind === 'audio' && attempt.meterTimer == null) {
+          watchRemoteActivity(attempt, track);
         }
-      }
-      updateLatency();
+      });
+      pc.addEventListener('connectionstatechange', () => updateConnectionState(attempt));
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (current === attempt) post(attempt, 'diagnostic', { message: 'ICE: ' + pc.iceConnectionState });
+      });
+
+      const channel = pc.createDataChannel('oai-events');
+      attempt.channel = channel;
+      channel.addEventListener('open', () => updateConnectionState(attempt));
+      channel.addEventListener('message', (message) => handleEvent(attempt, message.data));
+      channel.addEventListener('close', () => finish(attempt, 'disconnected'));
+
+      const offer = await pc.createOffer();
+      if (current !== attempt) return;
+      await pc.setLocalDescription(offer);
+      if (current !== attempt) return;
+      await waitForICE(pc, attempt.abort.signal);
+      if (current !== attempt) return;
+      post(attempt, 'status', { status: 'connecting' });
+      post(attempt, 'offer', { sdp: pc.localDescription.sdp });
+    } catch (error) {
+      finish(attempt, error.name === 'NotAllowedError' ? 'microphonePermission' : 'failed', String(error));
     }
+  }
 
-    async function start() {
-      startButton.disabled = true;
-      stopButton.disabled = false;
-      eventsView.textContent = '';
-      try {
-        status(t('マイクを準備中'));
-        microphone = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false,
-        });
-        audioContext = new AudioContext();
-        await audioContext.resume();
-        outputGain = audioContext.createGain();
-        outputGain.gain.value = Number(outputGainView.value) / 100;
-        outputGain.connect(audioContext.destination);
-        startInputMeter(microphone);
-        const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
-        peerConnection = pc;
-        const remoteStream = new MediaStream();
-        audioView.srcObject = remoteStream;
-        microphone.getTracks().forEach((track) => pc.addTrack(track, microphone));
-        pc.addEventListener('track', (event) => {
-          remoteStream.addTrack(event.track);
-          if (remoteStream.getAudioTracks().length === 1) {
-            audioContext.createMediaStreamSource(remoteStream).connect(outputGain);
-          }
-        });
-        pc.addEventListener('connectionstatechange', () => {
-          status(`WebRTC: ${t({ new: '未接続', connecting: 'WebRTC接続を確立中', connected: '接続済み', disconnected: '切断済み', failed: '接続失敗', closed: '接続終了' }[pc.connectionState] ?? pc.connectionState)}`);
-          log('connection', pc.connectionState);
-        });
-        pc.addEventListener('iceconnectionstatechange', () => log('ICE', pc.iceConnectionState));
-        statsTimer = setInterval(() => updateStats(pc).catch(() => {}), 1000);
+  function finish(attempt, status, diagnostic) {
+    if (!attempt || current !== attempt) return;
+    current = null;
+    attempt.abort.abort();
+    attempt.microphone?.getTracks().forEach((track) => track.stop());
+    clearInterval(attempt.meterTimer);
+    clearTimeout(attempt.connectTimer);
+    clearTimeout(attempt.disconnectTimer);
+    attempt.pc?.close();
+    attempt.audio?.close().catch(() => {});
+    const fields = diagnostic ? { status, diagnostic } : { status };
+    post(attempt, 'stop', fields);
+  }
 
-        const events = pc.createDataChannel('oai-events');
-        events.addEventListener('open', () => log('oai-events', 'open'));
-        events.addEventListener('message', (message) => {
-          try {
-            const event = JSON.parse(message.data);
-            if (!callID && event.type === 'session.created') callID = event.session?.id || '';
-            if (event.type === 'input_audio_buffer.speech_stopped' || event.type === 'conversation.item.input_audio_transcription.completed') {
-              turnEndedAt = performance.now();
-              responseLatency = null;
-            }
-            if (turnEndedAt && (event.type === 'response.output_audio_transcript.delta' || event.type === 'response.audio_transcript.delta')) {
-              responseLatency = performance.now() - turnEndedAt;
-              turnEndedAt = 0;
-              updateLatency();
-            }
-            log('event', event);
-            post({ type: 'event', event });
-          } catch {
-            log('event', message.data);
-          }
-        });
-
-        await pc.setLocalDescription(await pc.createOffer());
-        await waitForICE(pc);
-        status(t('SDP answerを待機中'));
-        post({ type: 'offer', sdp: pc.localDescription.sdp });
-      } catch (error) {
-        receiveError({ message: String(error) });
-      }
+  async function receiveAnswer({ attemptID, sdp }) {
+    const attempt = current;
+    if (!attempt?.pc || attempt.id !== attemptID) return;
+    try {
+      attempt.connectTimer = setTimeout(() => finish(attempt, 'failed', 'WebRTC connection timed out'), 15000);
+      await attempt.pc.setRemoteDescription({ type: 'answer', sdp });
+    } catch (error) {
+      finish(attempt, 'failed', String(error));
     }
+  }
 
-    async function stop() {
-      const endingCallID = callID;
-      callID = '';
-      if (microphone) microphone.getTracks().forEach((track) => track.stop());
-      microphone = null;
-      cancelAnimationFrame(meterFrame);
-      clearInterval(statsTimer);
-      inputLevelView.value = -60;
-      inputDbView.textContent = `−∞ dBFS (${t('小さい')})`;
-      smoothedInputRms = 0;
-      if (audioContext) audioContext.close();
-      audioContext = null;
-      outputGain = null;
-      if (peerConnection) peerConnection.close();
-      peerConnection = null;
-      audioView.srcObject = null;
-      startButton.disabled = false;
-      stopButton.disabled = true;
-      status(t('切断済み'));
-      if (endingCallID) post({ type: 'hangup', callID: endingCallID });
-    }
-
-    async function receiveAnswer(payload) {
-      try {
-        if (!peerConnection) throw new Error(t('接続はすでに閉じられている'));
-        callID = payload.callID || callID;
-        await peerConnection.setRemoteDescription({ type: 'answer', sdp: payload.sdp });
-        status(t('WebRTC接続を確立中'));
-      } catch (error) {
-        receiveError({ message: String(error) });
-      }
-    }
-
-    function receiveError(payload) {
-      log('error', payload.message);
-      post({ type: 'error', message: payload.message });
-      stop();
-    }
-
-    inputDbView.textContent = `−∞ dBFS (${t('小さい')})`;
-    updateLatency();
-    window.utataneRealtime = { receiveAnswer, receiveError, stop };
-    outputGainView.addEventListener('input', () => {
-      outputGainValue.textContent = `${outputGainView.value}%`;
-      if (outputGain) outputGain.gain.value = Number(outputGainView.value) / 100;
-    });
-    startButton.addEventListener('click', start);
-    stopButton.addEventListener('click', stop);
-    window.addEventListener('pagehide', stop);
-  </script>
+  window.utataneRealtime = {
+    start,
+    receiveAnswer,
+    stop({ attemptID }) {
+      if (current?.id === attemptID) finish(current, 'disconnected');
+    },
+    setMuted({ attemptID, muted }) {
+      if (current?.id !== attemptID) return;
+      current.microphone?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+    },
+    setVolume({ attemptID, volume }) {
+      if (current?.id !== attemptID) return;
+      current.volume = volume;
+      if (current.gain) current.gain.gain.value = volume / 100;
+    },
+  };
+  window.addEventListener('pagehide', () => finish(current, 'disconnected'));
+  bridge.postMessage({ type: 'ready' });
+</script>
 </body>
 </html>
