@@ -86,12 +86,6 @@
           "help": true
         },
         {
-          "file": "Support/Corpus.md",
-          "slug": "support/corpus",
-          "title": "公開NARの互換性調査",
-          "help": false
-        },
-        {
           "file": "Support/Compatibility.md",
           "slug": "support/ghosts",
           "title": "ゴースト動作確認情報",
