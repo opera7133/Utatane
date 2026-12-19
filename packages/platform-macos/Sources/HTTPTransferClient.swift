@@ -1,5 +1,7 @@
 import Foundation
 import Security
+import UtataneCore
+import UtataneSakuraScript
 
 public struct HTTPTransferTLSInfo: Sendable, Equatable {
     public var protocolVersion = ""
@@ -14,9 +16,38 @@ public struct HTTPTransferResult: @unchecked Sendable {
     public let fileURL: URL?
     public let response: URLResponse
     public let tlsInfo: HTTPTransferTLSInfo?
+    public let redirects: [URL]
 }
 
 public enum HTTPTransferClient {
+    public static func infoEvent(command: SakuraScriptHTTPRequest, elapsed: TimeInterval, response: HTTPURLResponse?, redirects: [URL] = []) -> GhostEvent? {
+        guard command.options.contains(where: { $0.lowercased() == "--info" }) else { return nil }
+        var refs = [0: command.eventID ?? "", 1: command.url]
+        func add(_ key: String, _ value: String?) {
+            guard let value else { return }
+            let clean = value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+            refs[refs.count] = key + "\u{1}" + String(String.UnicodeScalarView(clean))
+        }
+        func sanitized(_ url: URL?) -> String? {
+            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+            parts.user = nil
+            parts.password = nil
+            return parts.string
+        }
+        if let response {
+            add("response_code", String(response.statusCode))
+            add("content_type", response.value(forHTTPHeaderField: "Content-Type"))
+            add("num_redirects", String(redirects.count))
+            for (i, url) in redirects.enumerated() {
+                add("redirect_url_\(i + 1)", sanitized(url))
+            }
+        }
+        add("url_effective", sanitized(redirects.last ?? URL(string: command.url)))
+        add("time_total", String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), elapsed))
+        let id = command.isFeed ? "OnExecuteRSS_Info" : command.isCalendar ? "OnExecuteICal_Info" : "OnExecuteHTTPInfo"
+        return .notification(id: id, references: refs)
+    }
+
     public typealias ProgressHandler = @Sendable (Data, HTTPURLResponse) async -> Void
     public typealias StreamingHandler = @Sendable (String, HTTPURLResponse) async -> Void
 
@@ -26,6 +57,7 @@ public enum HTTPTransferClient {
         streaming: StreamingHandler? = nil,
         bodyFileURL: URL? = nil,
         outputFileURL: URL? = nil,
+        keepErrorBody: Bool = false,
         session: URLSession = .shared
     ) async throws -> HTTPTransferResult {
         let delegate = TransferDelegate(bodyFileURL: bodyFileURL)
@@ -33,15 +65,15 @@ public enum HTTPTransferClient {
         defer { bytes.task.cancel() }
         return try await withTaskCancellationHandler {
             let successful = (response as? HTTPURLResponse).map { (200 ..< 300).contains($0.statusCode) } ?? false
-            // Error responses never replace an existing destination.
-            if outputFileURL != nil, !successful {
-                return HTTPTransferResult(data: Data(), fileURL: nil, response: response, tlsInfo: delegate.snapshot())
+            // A ghost must opt in before an error response can replace its file.
+            if !successful, !keepErrorBody {
+                return HTTPTransferResult(data: Data(), fileURL: nil, response: response, tlsInfo: delegate.snapshot(), redirects: delegate.redirects)
             }
             let output = try outputFileURL.map(HTTPFileOutput.init)
             let data = try await consume(bytes, response: response, progress: progress, streaming: streaming, output: output)
             try Task.checkCancellation()
             try output?.commit()
-            return HTTPTransferResult(data: data, fileURL: outputFileURL, response: response, tlsInfo: delegate.snapshot())
+            return HTTPTransferResult(data: data, fileURL: outputFileURL, response: response, tlsInfo: delegate.snapshot(), redirects: delegate.redirects)
         } onCancel: {
             bytes.task.cancel()
         }
@@ -113,6 +145,18 @@ public enum HTTPTransferClient {
 
 private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
+    private var redirectTargets: [URL] = []
+    var redirects: [URL] {
+        lock.withLock { redirectTargets }
+    }
+
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        if let url = request.url {
+            lock.withLock { redirectTargets.append(url) }
+        }
+        completionHandler(request)
+    }
+
     private var tlsInfo: HTTPTransferTLSInfo?
     private let bodyFileURL: URL?
     init(bodyFileURL: URL?) {

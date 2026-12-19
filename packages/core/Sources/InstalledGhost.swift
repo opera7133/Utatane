@@ -5,6 +5,7 @@ public struct InstalledShell: Identifiable, Sendable, Equatable {
     public let directory: URL
     public let characterNames: [Int: String]
     public let secondaryCharacterName: String?
+    public var isMenuHidden = false
 
     public var id: URL {
         directory
@@ -86,6 +87,8 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
     public let shioriFilename: String?
     /// An explicit Utatane macOS override; shioriFilename is the selected filename on macOS.
     public let shioriMacOSFilename: String?
+    public let legacyDiagnostic: String?
+    public let shioriVersion: String?
     public let charset: String?
     public let defaultBalloonDirectoryName: String?
     public let allowsShellCharacterNameOverride: Bool
@@ -129,6 +132,8 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
         characters: [InstalledGhostCharacter]? = nil,
         shioriFilename: String? = nil,
         shioriMacOSFilename: String? = nil,
+        legacyDiagnostic: String? = nil,
+        shioriVersion: String? = nil,
         charset: String? = nil,
         defaultBalloonDirectoryName: String? = nil,
         allowsShellCharacterNameOverride: Bool = true,
@@ -156,6 +161,8 @@ public struct InstalledGhost: Identifiable, Sendable, Equatable {
             self.shioriFilename = shioriFilename
         #endif
         self.shioriMacOSFilename = shioriMacOSFilename
+        self.legacyDiagnostic = legacyDiagnostic
+        self.shioriVersion = shioriVersion
         self.charset = charset
         self.defaultBalloonDirectoryName = defaultBalloonDirectoryName
         self.allowsShellCharacterNameOverride = allowsShellCharacterNameOverride

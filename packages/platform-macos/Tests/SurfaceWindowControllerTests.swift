@@ -238,6 +238,9 @@ func `renders installed CLDSP2 surfaces without changing ghost files`() throws {
     try controller.show(shell: ShellDefinition(directory: directory, surfaces: [:]), surfaceID: 0)
     defer { controller.hideAll() }
 
+    let offline = try SurfaceWindowController.dumpOffline(shell: ShellDefinition(directory: directory, surfaces: [:]), surfaces: "2", to: output)
+    #expect(offline == 1)
+    #expect(NSImage(contentsOf: output.appending(path: "surface2.png"))?.size.width == 8)
     let count = try controller.dumpSurfaceImages(
         to: output,
         scope: 0,

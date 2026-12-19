@@ -54,7 +54,7 @@ UKADOC掲載は74項目。汎用パーサーはコメントと空行を除いた
 | 利用 | `name.allowoverride`。0の場合はShell側の`sakura.name`／`kero.name`／`sakura.name2`で名前を上書きしない |
 | 利用 | `sstp.allowunspecifiedsend`、`sstp.allowcommunicate`。前者が0なら対象名のないSSTPを受けず、後者が0ならCOMMUNICATEを拒否 |
 | 別経路で利用 | `homeurl`、`readme`、`readme.charset` |
-| 未反映 | charset宣言、作者・ID・title、`sstp.alwaystranslate`、SHIORI version/cache/encoding、イベント抑制、カーソル、`icon.minimize`、メニュー、推奨balloon関連 |
+| 未反映 | charset宣言、作者・ID・title、`sstp.alwaystranslate`、SHIORI cache/encoding、イベント抑制、カーソル、`icon.minimize`、メニュー、推奨balloon関連 |
 
 項目名は大文字小文字を区別しません。文字コードはファイル内`charset`ではなく、UTF-8を試してからShift_JISへフォールバックするため、宣言と実際の文字コードが違っていても読み込めます。
 
@@ -135,7 +135,7 @@ UKADOCの定義項目・キーワードは137。現在の対応範囲は次の�
 | --- | --- | --- |
 | surface選択 | ✅ | 単一ID、範囲、列挙、`!`による除外、`surface.append`を解析し、定義の追加・上書きへ反映 |
 | alias | ✅ | sakura、kero、char scopeの名前からsurface ID候補を選び、`\s[識別子]`の解決に利用 |
-| element | 🟡 | 拡張子を省略した画像名はPNG→APNG→GIF→WebPの順で探索します。 `--clipping,左,上,右,下`と`--alpha,0〜255`に対応。切り抜き時は静止画像として描画します。`--source`・`--scaling`は未対応。PNG／APNG／GIF／WebPとPNA、base・overlay系・asisに対応。elementでは適用外の描画メソッドをSSP同様overlayとして扱います。`seriko.use_self_alpha,1`ではアルファチャンネルのない画像を左上色透過へフォールバックし、`full`では全面を不透明として扱います。アニメーション画像はフレーム時間・合成・破棄方式を含めて再生し、PNA適用後、element合成後、異なるフレーム周期を持つ画像同士の合成後も再生情報を維持します |
+| element | 🟡 | 拡張子を省略した画像名はPNG→APNG→GIF→WebP→BMP→JPG→JPEGの順で探索します。 `--clipping,左,上,右,下`と`--alpha,0〜255`に対応。切り抜き時は静止画像として描画します。`--source`・`--scaling`は未対応。PNG／APNG／GIF／WebPとPNA、base・overlay系・asisに対応。elementでは適用外の描画メソッドをSSP同様overlayとして扱います。`seriko.use_self_alpha,1`ではアルファチャンネルのない画像を左上色透過へフォールバックし、`full`では全面を不透明として扱います。アニメーション画像はフレーム時間・合成・破棄方式を含めて再生し、PNA適用後、element合成後、異なるフレーム周期を持つ画像同士の合成後も再生情報を維持します |
 | collision | ✅ | 矩形とcollisionex rect／ellipse／circle／polygon／regionを実際のマウス判定に利用。regionはShell内の画像にある指定RGB色、または反転指定時は指定色以外の画素を判定領域にします |
 | animation基本 | 🟡 | name、interval文字列、pattern、wait、座標。複数animationを独立したTaskとレイヤー状態で並行再生し、base・overlay系・asis・moveと各種制御を反映 |
 | interval | 🟡 | runonce、sometimes、rarely、random、periodic、always、talk（文字数指定を含む）、starttalk、endtalk、yen-e、bindを実行。neverは自動実行しない定義として機能 |

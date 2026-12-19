@@ -531,11 +531,8 @@ public struct SurfacesParser: Sendable {
                   let order = Int(directive.dropFirst(patternPrefix.count)),
                   values.count >= 2
         {
-            // SERIKO's stop pattern has no wait field:
-            // animation101.pattern0,stop,100
-            let waitIndex = legacySyntax ? 1 : 2
             let methodIndex = legacySyntax ? 2 : 0
-            let coordinateStart = legacySyntax ? 3 : 3
+            let coordinateStart = 3
             let method = values.count > methodIndex ? values[methodIndex] : "overlay"
             let normalizedMethod = method.lowercased()
             let controlMethods = Set([
@@ -566,12 +563,17 @@ public struct SurfacesParser: Sendable {
                 builder.animations[animationID] = animation
                 return
             }
+            // SERIKO/1.x counts 10 ms ticks. Control patterns above ignore the dummy wait.
+            let waitIndex = legacySyntax ? 1 : 2
+            let rawWait = values.count > waitIndex ? Int(values[waitIndex]) ?? 0 : 0
+            let (milliseconds, overflow) = rawWait.multipliedReportingOverflow(by: legacySyntax ? 10 : 1)
+            let wait = overflow ? 0 : milliseconds
             if normalizedMethod == "import", !legacySyntax {
                 animation.patterns[order] = SurfaceAnimationPattern(
                     order: order,
                     method: method,
                     surfaceID: -1,
-                    waitMilliseconds: values.count > 2 ? Int(values[2]) ?? 0 : 0,
+                    waitMilliseconds: wait,
                     x: values.count > 3 ? Int(values[3]) ?? 0 : 0,
                     y: values.count > 4 ? Int(values[4]) ?? 0 : 0,
                     fileName: values[1]
@@ -586,7 +588,7 @@ public struct SurfacesParser: Sendable {
                     order: order,
                     method: method,
                     surfaceID: Int(values[legacySyntax ? 0 : 1]) ?? -1,
-                    waitMilliseconds: values.count > waitIndex ? Int(values[waitIndex]) ?? 0 : 0,
+                    waitMilliseconds: wait,
                     x: scaleX.map(Int.init) ?? 100,
                     y: scaleY.map(Int.init) ?? 100,
                     scaleXPercent: scaleX,
@@ -599,7 +601,6 @@ public struct SurfacesParser: Sendable {
                 builder.animations[animationID] = animation
                 return
             }
-            let wait = values.count > waitIndex ? Int(values[waitIndex]) ?? 0 : 0
             animation.patterns[order] = SurfaceAnimationPattern(
                 order: order,
                 method: method,

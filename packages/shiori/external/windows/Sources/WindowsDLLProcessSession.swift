@@ -102,10 +102,14 @@ public final class WindowsDLLModuleProcessSession: @unchecked Sendable {
         }
     }
 
+    private var wireCharset: String {
+        ["shift_jis", "shift-jis", "sjis"].contains(charset.lowercased()) ? "CP932" : charset
+    }
+
     public func request(_ request: String) throws -> String {
         try lock.withLock {
             guard !isClosed else { throw WindowsShioriProcessError.processEnded }
-            guard let payload = LegacyTextDecoder.encode(request, charset: charset) else {
+            guard let payload = LegacyTextDecoder.encode(request, charset: wireCharset) else {
                 throw WindowsShioriProcessError.requestEncodingFailed
             }
             try input.write(contentsOf: WindowsShioriFrameCodec.encode(payload))
@@ -113,7 +117,7 @@ public final class WindowsDLLModuleProcessSession: @unchecked Sendable {
                 Self.readExact(count: MemoryLayout<UInt32>.size, from: output)
             )
             let response = try Self.readExact(count: length, from: output)
-            if let text = LegacyTextDecoder.decode(response, preferredCharset: charset) {
+            if let text = LegacyTextDecoder.decode(response, strictlyUsing: wireCharset) ?? LegacyTextDecoder.decode(response, preferredCharset: charset) {
                 return text
             }
             throw WindowsShioriProcessError.responseDecodingFailed

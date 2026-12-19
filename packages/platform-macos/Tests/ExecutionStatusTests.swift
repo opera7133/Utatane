@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import UtataneCore
 @testable import UtatanePlatformMacOS
 import UtataneSakuraScript
 import UtataneShell
@@ -65,6 +66,18 @@ func `standard property writes change requested scope and replace sticky groups`
     await player.playAndWait(SakuraScript(rawValue: #"\![set,property,currentghost.scope(1).surface.num,2]\e"#), balloon: makeBalloon(directory: root))
     #expect(surfaces.surfaceID(for: 0) == 0)
     #expect(player.runtimePropertyValue(for: "currentghost.scope(1).surface.num") == "2")
+    let shell = InstalledShell(name: "Test", directory: root)
+    player.configureShellMenu([shell], selected: root)
+    try player.setRuntimeProperty("hidden", for: "currentghost.shelllist.index(0).menu")
+    #expect(player.isShellMenuHidden(shell))
+    try player.setRuntimeProperty("", for: "currentghost.shelllist(Test).menu")
+    #expect(player.runtimePropertyValue(for: "currentghost.shelllist.current.menu") == "")
+    try player.setRuntimeProperty("system:cross", for: "currentghost.mousecursor")
+    #expect(surfaces.cursorOverrides["finger"] == "system:cross")
+    try player.setRuntimeProperty("", for: "currentghost.mousecursor")
+    #expect(surfaces.cursorOverrides.isEmpty)
+    try player.setRuntimeProperty("1,0", for: "currentghost.seriko.zorder")
+    #expect(surfaces.zOrderGroups == [[1, 0]])
     try player.setRuntimeProperty("2", for: "currentghost.scope(1).seriko.defaultsurface")
     surfaces.resetToDefaultSurfaces()
     #expect(surfaces.surfaceID(for: 1) == 2)

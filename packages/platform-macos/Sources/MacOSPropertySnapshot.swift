@@ -2,6 +2,29 @@ import AppKit
 
 @MainActor
 public enum MacOSPropertySnapshot {
+    public static var network: NetworkStatusSnapshot?
+    public static var battery: BatterySnapshot?
+
+    static func systemValues(battery: BatterySnapshot?, network: NetworkStatusSnapshot?) -> [String: String] {
+        let hasBattery = battery?.hasBattery == true
+        var values = [
+            "system.power.source": hasBattery ? (battery?.powerSource == "offline" ? "battery" : "ac") : "unknown",
+            "system.power.battery.percent": String(hasBattery ? battery?.percentage ?? -1 : -1),
+            "system.power.battery.flag": battery?.references[3] ?? "",
+            "system.power.battery.lifetime": "-1"
+        ]
+        if let battery, hasBattery, battery.minutesRemaining >= 0, battery.minutesRemaining <= Int.max / 60 {
+            values["system.power.battery.lifetime"] = String(battery.minutesRemaining * 60)
+        }
+        if let network {
+            values["system.network.status"] = network.references[0]
+            values["system.network.type"] = network.references[2]
+            values["system.network.ipaddress"] = network.references[1]
+            values["system.network.cost"] = network.isExpensive ? "unknown" : "unrestricted"
+        }
+        return values
+    }
+
     private static let loadSampler = MacOSSystemLoadSampler()
     private static var lastLoadSampleTime: TimeInterval = -.infinity
     private static var loadValues: [String: String] = [:]
@@ -48,6 +71,7 @@ public enum MacOSPropertySnapshot {
             "system.dnd.mode": "normal"
         ]
 
+        values.merge(systemValues(battery: battery, network: network)) { _, new in new }
         values.merge(systemLoadValues()) { _, new in new }
 
         let volumes = FileManager.default.mountedVolumeURLs(

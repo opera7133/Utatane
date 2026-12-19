@@ -350,7 +350,7 @@ public enum SakuraScriptArchiveCommand: Sendable, Equatable {
 }
 
 public enum SakuraScriptWebSocketCommand: Sendable, Equatable {
-    case connect(url: String, eventID: String, headers: [String], protocolName: String?)
+    case connect(url: String, eventID: String, headers: [String], protocolName: String?, info: Bool = false)
     case sendText(url: String, value: String)
     case sendBinary(url: String, value: Data)
     case close(url: String, code: Int)

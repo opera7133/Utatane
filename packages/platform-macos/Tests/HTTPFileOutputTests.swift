@@ -28,6 +28,14 @@ struct HTTPFileOutputTests {
         let failure = try await HTTPTransferClient.perform(URLRequest(url: #require(URL(string: "https://fixture.invalid/failure"))), outputFileURL: file, session: session)
         #expect(failure.fileURL == nil)
         #expect(try Data(contentsOf: file) == old)
+        let request = try URLRequest(url: #require(URL(string: "https://fixture.invalid/failure")))
+        let empty = try await HTTPTransferClient.perform(request, session: session)
+        #expect(empty.data.isEmpty)
+        let kept = try await HTTPTransferClient.perform(request, keepErrorBody: true, session: session)
+        #expect(kept.data == FileDownloadProtocol.body)
+        let saved = try await HTTPTransferClient.perform(request, outputFileURL: file, keepErrorBody: true, session: session)
+        #expect(saved.fileURL == file)
+        #expect(try Data(contentsOf: file) == FileDownloadProtocol.body)
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["download.bin"])
     }
 

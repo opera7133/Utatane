@@ -78,7 +78,26 @@ public final class SurfaceWindowController {
     private let presentationHost: any PresentationHosting
     private let interactionHoverDelay: TimeInterval
     private var defaultSurfaceIDs: [Int: Int] = [:]
-    private var zOrderGroups: [[Int]] = []
+    private(set) var zOrderGroups: [[Int]] = []
+    var cursorOverrides: [String: String] = [:] {
+        didSet { for character in characters.values {
+            character.cursorOverrides = cursorOverrides
+        }}
+    }
+
+    func replaceSurfaceOrder(_ value: String) throws {
+        var seen = Set<Int>()
+        var groups = [[Int]]()
+        for group in value.split(separator: ";") {
+            let fields = group.split(separator: ",", omittingEmptySubsequences: false)
+            let scopes = fields.compactMap { Int($0) }
+            guard scopes.count >= 2, fields.count == scopes.count, scopes.allSatisfy({ $0 >= 0 && seen.insert($0).inserted }) else { throw PropertySystemError.readOnlyProperty("currentghost.seriko.zorder") }
+            groups.append(scopes)
+        }
+        zOrderGroups = groups
+        applyZOrder()
+    }
+
     private var renderingBatchID: UUID?
 
     func beginRenderingBatch() -> UUID {
@@ -553,6 +572,15 @@ public final class SurfaceWindowController {
 
     public func speechHistoryThumbnailPNGData(for scope: Int) -> Data? {
         characters[scope]?.speechHistoryThumbnailPNGData
+    }
+
+    /// Reuse the static compositor without showing a window or starting a ghost.
+    public static func dumpOffline(shell: ShellDefinition, scope: Int = 0, surfaces: String, to directory: URL) throws -> Int {
+        let controller = SurfaceWindowController()
+        controller.shell = shell
+        let character = controller.characterController(for: scope)
+        character.prepareOffline(shell)
+        return try controller.dumpSurfaceImages(to: directory, scope: scope, surfaceList: surfaces)
     }
 
     public func dumpSurfaceImages(
@@ -1338,6 +1366,7 @@ public final class SurfaceWindowController {
             keepsOnScreen: keepsOnScreen,
             interactionHoverDelay: interactionHoverDelay
         )
+        character.cursorOverrides = cursorOverrides
         character.setRenderingBatched(renderingBatchID != nil)
         character.setPresentationHidden(presentationHidden || startupPresentationHidden)
         character.setSuspended(isSuspended)
@@ -1471,6 +1500,10 @@ private final class CharacterSurfaceController {
     private let imageLoader = SurfaceImageLoader()
     private let shellLoader = ShellLoader()
     private var item: (any PresentationItem)?
+    var cursorOverrides: [String: String] = [:] {
+        didSet { imageView?.cursorOverrides = cursorOverrides }
+    }
+
     private weak var imageView: SurfaceImageView?
     private weak var nijigenerateView: NSView?
     private var nijigenerateBaseSize: NSSize?
@@ -1603,6 +1636,10 @@ private final class CharacterSurfaceController {
     private var isDragging = false
     private(set) var isMovementLocked = false
     private var collisionMode = (enabled: false, showsNames: true)
+
+    func prepareOffline(_ definition: ShellDefinition) {
+        shell = definition
+    }
 
     func dumpImage(surfaceID: Int, cropsFromZero: Bool) throws -> NSImage {
         let result = try dumpCanvas(surfaceID: surfaceID)
@@ -3331,6 +3368,7 @@ private final class CharacterSurfaceController {
         imageView.isMovementLocked = isMovementLocked
         imageView.hoverDelay = interactionHoverDelay
         imageView.collisions = effectiveCollisions(for: definition, shell: shell)
+        imageView.cursorOverrides = cursorOverrides
         imageView.cursorDefinitions = shell.cursorDefinitions[scope] ?? []
         imageView.tooltipDefinitions = shell.tooltips[scope] ?? [:]
         imageView.shellDirectory = shell.directory
@@ -4035,6 +4073,7 @@ private struct SurfaceMouseGesture {
 
 private final class SurfaceImageView: NSImageView {
     var collisions: [SurfaceCollision] = []
+    var cursorOverrides: [String: String] = [:]
     var cursorDefinitions: [SurfaceCursorDefinition] = []
     var tooltipDefinitions: [String: String] = [:]
     var shellDirectory: URL? {
@@ -4678,7 +4717,9 @@ private final class SurfaceImageView: NSImageView {
               })?.cursor,
               let cursor = configuredCursor(named: name)
         else {
-            SurfaceCursorStyle(region: region).cursor.set()
+            let style = SurfaceCursorStyle(region: region)
+            let role = style == .arrow ? "arrow" : style == .openHand ? "hand" : "finger"
+            (cursorOverrides[role].flatMap(configuredCursor(named:)) ?? style.cursor).set()
             return
         }
         cursor.set()

@@ -24,7 +24,11 @@ struct RishuTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         #expect(!RishuPersonalityEngine.supports(masterDirectoryURL: directory, shioriFilename: "rishu_proxy.dll"))
+        let missing = RishuSession.diagnostic(directory: directory, environment: ["UTATANE_RISHU_PERL_EXECUTABLE": directory.path])
+        #expect(missing.contains("UTATANE_RISHU_PERL_EXECUTABLE"))
+        #expect(missing.contains("rishu_remote.pl"))
         try Data().write(to: directory.appending(path: "RISHU_REMOTE.PL"))
+        #expect(RishuSession.diagnostic(directory: directory, environment: [:]).contains("読み取り可"))
         #expect(RishuPersonalityEngine.supports(masterDirectoryURL: directory, shioriFilename: "RISHU_PROXY.DLL"))
         #expect(!RishuPersonalityEngine.supports(masterDirectoryURL: directory, shioriFilename: "rishu.dll"))
     }

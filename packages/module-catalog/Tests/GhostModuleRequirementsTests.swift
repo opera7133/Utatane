@@ -184,3 +184,16 @@ func `engine discovery and manual shared installs agree with startup`(id: String
     let requirements = GhostModuleRequirements(bundledResourcesURL: nil, environment: [:])
     #expect(requirements.unresolved(for: ghost, applicationSupportURL: root).map(\.id) == ["yuhna"])
 }
+
+@Test func `mci audio names identify distinct modules`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let master = root.appending(path: "ghost/master")
+    try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+    for filename in ["MCIAUDIO.DLL", "mciaudior.dll"] {
+        try Data().write(to: master.appending(path: filename))
+    }
+    let ghost = InstalledGhost(name: "Test", rootDirectory: root, defaultShellDirectory: root.appending(path: "shell/master"), shioriFilename: "test.dll")
+    let requirements = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: root.appending(path: "managed"))
+    #expect(Set(requirements.filter { $0.kind == "SAORI" }.map(\.id)) == ["mciaudio", "mciaudior"])
+}

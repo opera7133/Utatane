@@ -17,13 +17,13 @@ public enum ShioriMessageParser {
         lines.removeFirst()
 
         let parts = startLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        guard parts.count == 2 else {
+        guard parts.count == 2 || (parts.count == 3 && parts[2].hasPrefix("SHIORI/2.")) else {
             throw ShioriParseError.invalidRequestLine(startLine)
         }
 
         return try ShioriRequest(
-            method: String(parts[0]),
-            version: String(parts[1]),
+            method: parts.dropLast().joined(separator: " "),
+            version: String(parts[parts.count - 1]),
             headers: parseHeaders(lines)
         )
     }
@@ -47,7 +47,7 @@ public enum ShioriMessageParser {
             version: String(parts[0]),
             statusCode: statusCode,
             reasonPhrase: parts.count == 3 ? String(parts[2]) : "",
-            headers: parseHeaders(lines)
+            headers: parseHeaders(lines, allowsScriptContinuation: parts[0].uppercased().hasPrefix("SHIORI/"))
         )
     }
 
@@ -58,18 +58,27 @@ public enum ShioriMessageParser {
             .components(separatedBy: "\n")
     }
 
-    private static func parseHeaders(_ lines: [String]) throws -> ShioriHeaders {
+    private static func parseHeaders(_ lines: [String], allowsScriptContinuation: Bool = false) throws -> ShioriHeaders {
         var headers = ShioriHeaders()
-        for line in lines {
+        var remaining = lines[...]
+        while let line = remaining.popFirst() {
             guard !line.isEmpty else { break }
             guard let separator = line.firstIndex(of: ":") else {
                 throw ShioriParseError.invalidHeader(line)
             }
             let name = line[..<separator].trimmingCharacters(in: .whitespaces)
             let valueStart = line.index(after: separator)
-            let value = line[valueStart...].trimmingCharacters(in: .whitespaces)
+            var value = line[valueStart...].trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else {
                 throw ShioriParseError.invalidHeader(line)
+            }
+            // Some engines fold long scripts onto indented lines. Script line breaks
+            // are explicit SakuraScript commands, so drop only the folding whitespace.
+            if allowsScriptContinuation, ["value", "sentence", "valuenotify"].contains(name.lowercased()) {
+                while let next = remaining.first, next.first == " " || next.first == "\t" {
+                    value += next.drop(while: { $0 == " " || $0 == "\t" })
+                    remaining.removeFirst()
+                }
             }
             headers.append(name: name, value: value)
         }

@@ -488,3 +488,21 @@ SakuraScriptによる時間指定の移動中は約100ミリ秒ごとと移動�
 - ✅へ変更する場合は、テストまたは実機確認の根拠を備考に残します。
 - UKADOC側の増減確認には生成スクリプトを使い、既存の手動判定を上書きしないよう差分を確認します。
 - 外部からのSHIORI EventとSHIORI Resourceは、この表とは分けて管理します。
+
+## 外部SHIORIの旧電文（部分対応）
+
+[旧仕様書](https://usada.sakura.vg/contents/shiori.html)と[shiori.version](https://github.com/ukatech/ukadoc-spec/blob/main/descript/ghost/descript-txt/shiori.version.md)を参照。外部の共通ホスト、Wine、Windows DLL試験ホストではゴーストごとの指定を優先し、省略時は最初の要求前に GET Version SHIORI/2.0 を送ります。2.xの正常応答以外では3.0を使い、2.xから400が返る場合は従来の再試行も利用します。
+
+- 2.0のユーザー入力、Word、Status、2.2のイベント（Reference0〜7）、2.3の名前通知と会話、2.4のTEACH、2.5の文字列取得を合成電文で確認。2.0のみの栞では任意イベントを表現できません。Word・Statusは変換経路のみです。
+- 2.3の返信先は起動中のローカルゴースト。Ageは増加する0〜31の範囲。Surfaceが分かる相手にはGhostExを使います。310と204は無言、311は履歴継続、312は直近の入力を破棄します。
+- 2.6のTRANSLATE Sentenceは試験的で、旧仕様書での詳細記載が不足しています。BalloonOffsetの表示位置、会話の往復、学習入力や翻訳の実ゴースト操作は未確認です。WindowsホストのShift_JISはCP932として扱います。
+
+## 通信の追加情報（部分対応）
+
+[OnExecuteHTTPInfo](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnExecuteHTTPInfo) など、一覧集計後に追加されたイベントの扱いです。
+
+- `--info` でHTTP・RSS・iCalの取得に対して `OnExecuteHTTPInfo`、`OnExecuteRSS_Info`、`OnExecuteICal_Info` を通知します。応答があればSSL情報の処理後、完了・失敗の処理前に送ります。Reference0 は識別子、1 は要求URL、2 以降は項目名と値をバイト1で区切ります。
+- 取得できる範囲で response_code、content_type、num_redirects、redirect_url_N、url_effective、time_total を返します。接続失敗や中断時には情報が限られます。
+- `OnExecuteWebSocket_Info` は初回接続時の経過秒と取得できた応答コードのみです。再接続ごとの情報とSSL通知との順序は未検証です。
+- `--http3` はHTTPSのURLSessionにHTTP/3を試行するよう伝えます。実際のプロトコルは接続先・OS・ネットワークに依存します。
+- [OnExecuteHTTPFailure](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnExecuteHTTPFailure) の Reference3 では、`--keep-error-body` 指定時にHTTPエラー本文を通常のメモリ出力またはファイル出力で受け取れます。既定では本文は空、保存先は元の内容を維持します。

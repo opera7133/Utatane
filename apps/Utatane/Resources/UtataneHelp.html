@@ -723,6 +723,7 @@ pre code { padding: 0; }
 <p>APIキー、個人情報、再配布が許可されていない辞書・コンテンツ本体は添付しないでください。</p>
 </section>
 <section class="chapter" id="support-ghosts"><h2>ゴースト動作確認情報</h2><p>Utataneで使える機能は、ゴーストのSHIORI、シェルの定義、外部モジュールによって異なります。同じSHIORIを使うゴーストでも、Windows固有の機能や独自SAORIに依存する部分には違いがあります。</p>
+<p><a href="https://dl.wmsci.com/utatane/docs/support/corpus/">公開NARの互換性調査</a>で、配布ファイルの取得と静的検査の結果を作品別に確認できます。</p>
 <h3 id="support-ghosts-導入前に確認する">導入前に確認する</h3>
 <p><a href="https://utatane-validate.wmsci.com/">Utatane NAR検査</a>では、NARに含まれるSHIORIと基本的な対応状況を確認できます。実行前の目安として利用してください。導入後はエクスプローラでゴーストを選び、「互換性を検査」から不足ファイルや未対応命令を確認できます。</p>
 <p>検査結果に問題がなくても、会話の分岐や外部プログラムとの連携には実際の操作が必要です。まず次を試すと、普段の利用で困る部分を見つけやすくなります。</p>
@@ -754,8 +755,59 @@ pre code { padding: 0; }
 <h3 id="support-ghosts-コンテンツのネットワーク更新">コンテンツのネットワーク更新</h3>
 <p>旧来の配布サイトとの互換性のため、HTTPの更新URLも利用できます。HTTPでは更新一覧とファイルのMD5照合だけでは通信経路の改ざんを防げないため、信頼できる配布元を利用してください。</p>
 <p>HTTPSの証明書検証は有効です。Utatane本体の更新にはHTTPSとSparkleの署名検証を使用します。</p>
+<h3 id="support-ghosts-開発版で使える機能と制限">開発版で使える機能と制限</h3>
+<p>2026年12月19日時点で利用できる機能と確認範囲をまとめました。通信オプションやエクスプローラの仕様は、<a href="https://changelog.de10.moe/entry/2026/12/09/165115">SSP 2.9.46</a> と <a href="https://changelog.de10.moe/entry/2026/12/13/083606">2.9.47</a> の変更履歴も参照しています。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>確認した範囲</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>起動時の選択・位置</td>
+<td>起動するゴーストを選択でき、ウィンドウ位置も保存できます。前回起動枠とお気に入りを組み合わせた選択画面は未対応</td>
+</tr>
+<tr>
+<td>スナップ距離・予定通知の時刻</td>
+<td>任意指定は保留。複数画面の座標基準と既存の通知ルールとの優先順位を要確認</td>
+</tr>
+<tr>
+<td>読み上げ</td>
+<td>速度を調整でき、外部音声サービスにも接続できます。ローカルTTSサーバ指定は接続仕様の確認が必要</td>
+</tr>
+<tr>
+<td>HTTP系</td>
+<td><a href="https://dl.wmsci.com/utatane/docs/reference/events/">情報通知・HTTP/3試行・HTTPエラー本文</a>を追加。実ネットワークでの比較は未実施</td>
+</tr>
+<tr>
+<td>エクスプローラ</td>
+<td>SakuraScriptから開けます。検索、Finder表示、お気に入り登録と絞り込みに対応。キー操作は未検証</td>
+</tr>
+<tr>
+<td>画像出力</td>
+<td>実行中のサーフィス・バルーン出力に加え、シェル単体のコマンドを追加</td>
+</tr>
+<tr>
+<td>同名ゴースト・ツール連携</td>
+<td><a href="https://dl.wmsci.com/utatane/docs/reference/sstp/">SSTPのID指定とローカル通知例</a>を追加。IDと OnClaudeCode の引数はUtatane向けの取り決め</td>
+</tr>
+<tr>
+<td>その他</td>
+<td>アーカイブの作成・展開と非同期移動に対応。Windowsの描画モードやトレイ操作はOSごとの差があり保留。外部起動系の追加は実行許可の範囲を要確認</td>
+</tr>
+</tbody></table>
+<p>開発環境では、次の例でSHIORIを起動せずサーフィス0と10をPNGに書き出せます。シェルのディレクトリと新しい出力先を指定してください。</p>
+<pre><code class="language-sh">swift run --package-path packages utatane-dump-surface &quot;/path/to/shell/master&quot; &quot;0,10&quot; &quot;/path/to/new-output&quot;
+</code></pre>
+<h3 id="support-ghosts-互換saoriの対応範囲">互換SAORIの対応範囲</h3>
+<p><a href="https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/compat.md">UKADOCの互換SAORI</a>では、個別の引数は各作者の仕様に委ねられています。mciaudio は load・play・loop・stop に絞り、既存の mciaudior の再生処理を使う試験版をModules側に追加しました。原版との再生状態の差は未検証です。</p>
+<p>houchi はロード時の効果、string は変換・正規表現の引数と戻り値、cpuusage は計測間隔・単位、hanayu は統計の取得方法・グラフの描画と表示許可が未確認です。この4件は作者の資料や配布版の使用例を確認してから判断します。</p>
 </section>
 <section class="chapter" id="support-engines"><h2>SHIORI・SAORIの利用</h2><p>SHIORIはゴーストの会話や反応を処理するエンジン、SAORIは音声・ファイル・外部サービスなどの機能を追加するモジュールです。このページでは導入、選択、問題が起きたときの診断を説明します。</p>
+<h3 id="support-engines-里珠-proxy-と-dnproxy-の実行環境">里珠 Proxy と D.N.Proxy の実行環境</h3>
+<p>里珠は ghost/master/rishu_remote.pl と実行可能なPerlが必要です。読み込み診断で場所を確認し、標準の /usr/bin/perl 以外を使う場合は UTATANE_RISHU_PERL_EXECUTABLE に絶対パスを指定してアプリを再起動してください。フォルダ名もShift_JISの範囲で選びます。ファイル確認後は実際に起動して、追加のPerlモジュールが必要かを確認します。</p>
+<p>D.N.Proxyは<a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 の macOS 版</a>を使います。Apple SiliconではArm64、Intelではx64を選ぶと、標準のCPU構成で利用できます。端末の dotnet --list-runtimes と、読み込み診断に表示された実行ファイルの場所を照合してください。</p>
 <h3 id="support-engines-shioriの選択">SHIORIの選択</h3>
 <h4 id="support-engines-共通導入版と同梱版">共通導入版と同梱版</h4>
 <p>初回起動時にYAYAと里々の共通導入版をカタログから取得します。既に導入済みなら再取得せず、カタログへ接続できなくても起動できます。共通導入版の更新後、起動中のゴーストには再読み込みが必要です。カタログの「導入済み」は共通導入版の状態であり、ゴースト同梱版から切り替わったことを示しません。</p>
@@ -998,9 +1050,20 @@ pre code { padding: 0; }
 <tr>
 <td><code>internal_crypto</code></td>
 <td><code>Digest</code>、<code>HMAC</code>、<code>Compare</code></td>
-<td>Digestはmd5/sha1/sha256/sha384/sha512/crc32/adler32、HMACはsha256/sha384/sha512。dataのfile入力に対応。暗号化・鍵生成等は未対応</td>
+<td>Digestはmd5/sha1/sha256/sha384/sha512/crc32/adler32、HMACはsha256/sha384/sha512。ファイル入力はDigestとHMACのみ</td>
+</tr>
+<tr>
+<td>追加の <code>internal_crypto</code></td>
+<td>Encrypt、Decrypt、DeriveKey、TOTP、GenerateKeyPair、Sign、Verify</td>
+<td>AES-128/256-GCM、ChaCha20-Poly1305、PBKDF2、HKDF（extract・expand含む）、Ed25519・ES256。ほかの方式は未対応</td>
+</tr>
+<tr>
+<td><code>internal_jwt</code></td>
+<td>Sign、Verify</td>
+<td>HS256/384/512、EdDSA（Ed25519）、ES256。Verifyは <code>--alg=</code> 必須。expとnbfを確認。発行者・宛先は呼出側で確認</td>
 </tr>
 </tbody></table>
+<p><a href="https://github.com/ukatech/ukadoc-spec/tree/main/spec/saori-ex">UKADOCの内蔵モジュール仕様</a>に沿った部分対応です。追加関数は各引数1 MiBまで。暗号化時は自動生成のnonceを推奨します。明示指定は相互運用向けで、毎回新しい値が必要です。</p>
 <h4 id="support-engines-呼び出し方法">呼び出し方法</h4>
 <p>引数・返却値の基準は<a href="https://ssp.shillest.net/ukadoc/manual/spec_saori_ex.html">UKADOCのSAORI over DirectSSTP</a>です。YAYAでは<code>FUNCTIONEX</code>または<code>LOADLIB</code>／<code>REQUESTLIB</code>、里々では<code>＠SAORI</code>による登録または<code>（internal_text、Normalize、NFKC、ｶﾞｲﾄﾞ）</code>のようなモジュール名の呼び出し、華和梨では<code>$(callsaori internal_text Normalize NFKC ｶﾞｲﾄﾞ)</code>を使えます。通常のSAORIでは、引き続きmacOS用モジュールが必要です。</p>
 <h4 id="support-engines-関数の呼び方を照会する">関数の呼び方を照会する</h4>
@@ -1036,11 +1099,11 @@ Base64は通常形式・URL形式、パディングあり・なしを受け付�
 <code>duration</code>（ミリ秒）、<code>width</code>、<code>height</code>。取れない値や未知のキーは空になります。
 相対パスは呼び出したゴーストの<code>ghost/master</code>基準です。開発用パレットの単体テストでは絶対パスを使ってください。
 改行はバイト値1、NULは除去して返します。未対応形式は種類と値が空です。
-この関数の契約は<a href="https://github.com/eightman999/Ourin/pull/158">OurinのMediaInfo提案</a>も参照しています。</p>
+各キーの意味は<a href="https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/internal_file/internal_file.MediaInfo.md">UKADOCのMediaInfo仕様</a>を参照してください。画像の幅と高さを取得する場合は、画像専用の <code>ImageInfo</code> も利用できます。</p>
 <p>0.2.20以降では、SSP 2.9.27で追加された次の3関数にも対応します。関数の有無は<code>internal_system</code>の<code>ListFunctions</code>で確認できます。</p>
 <ul>
 <li><code>ImageInfo</code>: パスの後に<code>width</code>・<code>height</code>などのキーを1〜11個渡すと、画像の画素数を指定した順で返します。画像でなければ<code>Result</code>と各値は空です。未知のキーも空になります。EXIFの回転は適用しません。</li>
-<li><code>IsImageLoadable</code>: パスだけを渡します。<code>none</code>（未対応）、<code>read</code>（読み取り）、<code>embed</code>（素材として利用）、<code>write</code>（素材として利用でき、PNGで書き出せる）のいずれかを返します。Utataneのシェルが扱うPNG・APNG・GIF・WebPと、macOSが読み取れるその他の画像形式を区別します。アニメーション画像に<code>write</code>は返しません。</li>
+<li><code>IsImageLoadable</code>: パスだけを渡します。<code>none</code>（未対応）、<code>read</code>（読み取り）、<code>embed</code>（素材として利用）、<code>write</code>（素材として利用でき、PNGで書き出せる）のいずれかを返します。Utataneのシェルが扱うPNG・APNG・GIF・WebP・BMP・JPEGと、macOSが読み取れるその他の画像形式を区別します。アニメーション画像に<code>write</code>は返しません。</li>
 <li><code>IsMediaLoadable</code>: パスだけを渡します。macOSの対応する音声・動画の拡張子から<code>read</code>または<code>none</code>を返します。中身の検査や実際の再生成功を保証する判定ではありません。</li>
 </ul>
 <p>相対パスは<code>ghost/master</code>基準で、<code>/</code>と<code>\</code>の両方を受け付けます。ファイルがない場合やディレクトリは400です。画像の情報・可否判定は先頭4MiB以内をImageIOで読み、画素全体は展開しません。その範囲で判別できない画像は情報が空、可否が<code>none</code>になる場合があります。同期・<code>--async</code>の両方に対応します。</p>
@@ -1078,6 +1141,12 @@ Diff / 2026-12-20T10:00 / 2026-12-24 / day / --tz=UTC
 <h3 id="support-engines-メーターシステム情報の表示">メーター・システム情報の表示</h3>
 <p>カラー合成や画像の切り抜きを使うメーター表示に対応しています。CPU・メモリ使用率と空き物理メモリの概算も取得できます。</p>
 <p>暦などのデータを外部サイトから取得する場合、表示にはゴースト側の対応も必要です。華和梨の<code>textload_charset</code>で文字コードを指定して読み込む辞書には、華和梨9.2.0以降を使用してください。9.1.0ではこの関数を利用できません。</p>
+<h3 id="support-engines-windows版shiorisaoriの試験実行">Windows版SHIORI・SAORIの試験実行</h3>
+<p>開発者向けに、一部のWindows DLLをWineなしで別プロセスから呼び出す方法があります。既定では無効です。<a href="https://github.com/opera7133/Utatane/blob/main/tools/windows-saori-host/README.md">試験ホストのセットアップ手順</a>に従ってPython環境を用意し、信頼できるDLLの実パスとSHA-256を役割ごとに登録してください。移動・更新後は再登録が必要です。</p>
+<p>対応するWindows APIとファイル操作には制約があります。独自の依存DLL、Windowsの画面、外部通信、実フォルダからの辞書読み込みが必要な場合は、macOS用の互換モジュールやWine経由の利用を検討してください。</p>
+<h3 id="support-engines-古いゴーストの判別">古いゴーストの判別</h3>
+<p>NAR検査では、旧形式のフォルダやファイルの組み合わせ、Windows DLLの公開関数名を調べます。通常の構成で読めたゴーストはエクスプローラとSHIORI読み込み診断でも確認できます。旧形式だけで一覧に出ない場合は、元のNARを検査してください。単に install.txt がない場合は判定を保留します。</p>
+<p><a href="https://usada.sakura.vg/contents/shiori.html">旧SHIORI仕様書</a>のHTMLソースに残る1.0の getaistringrandom や1.1の getresponse などがあり、request がない場合は旧式の候補です。関数名だけでは確定できません。getresponse の長さ引数はCとDelphiの記述に差があり、戻り値の解放責任や呼出順も実物での確認が必要です。現在は静的診断までです。.ddt や .ddp の復号、旧辞書の自動変換は対象外です。</p>
 </section>
 </main></div>
 <script>

@@ -4,7 +4,7 @@ import Testing
 @testable import UtatanePlatformMacOS
 
 @MainActor
-@Test func `content explorer keeps one shared catalog across content kinds`() {
+@Test func `content explorer keeps one shared catalog across content kinds`() throws {
     let ghost = ContentExplorerEntry(
         kind: .ghost,
         name: "Emily",
@@ -17,7 +17,16 @@ import Testing
         detail: "origin",
         directory: URL(filePath: "/tmp/Balloons/origin", directoryHint: .isDirectory)
     )
-    let model = ContentExplorerModel()
+    let suite = "Explorer." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = ContentExplorerModel(defaults: defaults)
+    model.favoritesOnly = true
+    model.update(entries: [ghost, balloon], preferredKind: .ghost)
+    #expect(model.filteredEntries.isEmpty)
+    model.toggleFavorite(ghost)
+    #expect(ContentExplorerModel(defaults: defaults).favorites == [ghost.id])
+    model.favoritesOnly = false
 
     model.update(entries: [ghost, balloon], preferredKind: .ghost)
     #expect(model.filteredEntries == [ghost])

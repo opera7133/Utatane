@@ -79,6 +79,26 @@
       "target": "utatane-validate",
       "configuration": "release",
       "preLaunchTask": "swift: Build Release utatane-validate (packages)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:utatane}/packages",
+      "name": "Debug utatane-dump-surface (packages)",
+      "target": "utatane-dump-surface",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug utatane-dump-surface (packages)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:utatane}/packages",
+      "name": "Release utatane-dump-surface (packages)",
+      "target": "utatane-dump-surface",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release utatane-dump-surface (packages)"
     }
   ]
 }

@@ -255,7 +255,12 @@ public final class NativeShioriProcessSession: @unchecked Sendable {
 
     private func basewareResponse(_ payload: Data, propertyReader: NativeShioriPropertyReader?, deadline: TimeInterval) -> Data {
         guard let request = try? SSTPServer.parse(payload),
-              request.method == "EXECUTE", request.value(for: "Command")?.lowercased() == "getproperty",
+              request.method == "EXECUTE", let command = request.value(for: "Command")?.lowercased()
+        else { return SSTPResponse(statusCode: 400, reason: "Bad Request").data }
+        if command == "getfmo" {
+            return SSTPResponse(additionalData: FMOSnapshot.current).data
+        }
+        guard command == "getproperty",
               let property = request.value(for: "Reference0"), !property.isEmpty
         else { return SSTPResponse(statusCode: 400, reason: "Bad Request").data }
         guard let propertyReader else { return SSTPResponse(statusCode: 204, reason: "No Content").data }

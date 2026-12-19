@@ -15,6 +15,8 @@ import Testing
         name: "別のさくら", partnerName: "", fullName: "別", surfaces: [:]
     )
     let id = SSTPFMORecord.identifier(for: ghost)
+    #expect(SSTPFMORecord.matches(identifier: id.uppercased(), directory: ghost))
+    #expect(!SSTPFMORecord.matches(identifier: id, directory: second.ghostDirectory))
     #expect(id.count == 32)
     #expect(id != SSTPFMORecord.identifier(for: second.ghostDirectory))
     let body = SSTPFMORecord.serialize([record, second])
@@ -26,4 +28,16 @@ import Testing
     let response = String(decoding: SSTPResponse(additionalData: body).data, as: UTF8.self)
     #expect(response.hasSuffix(body + "\r\n\r\n"))
     #expect(SSTPFMORecord.serialize([]).isEmpty)
+}
+
+@Test func `fmo publishes whole records with terminator space`() {
+    func record(_ name: String) -> SSTPFMORecord {
+        SSTPFMORecord(ghostDirectory: URL(fileURLWithPath: "/tmp/1"), basewareDirectory: URL(fileURLWithPath: "/tmp"),
+                      name: name, partnerName: "", fullName: "例", surfaces: [:], shioriRunning: true)
+    }
+    let valid = record("あ")
+    let body = SSTPFMORecord.serialize([valid])
+    #expect(body.contains(".modulestate\u{1}shiori:running"))
+    #expect(FMOPublisher.payload([record(String(repeating: "あ", count: 22000)), valid]) == Data((body + "\r\n").utf8))
+    #expect(FMOPublisher.payload([]).isEmpty)
 }

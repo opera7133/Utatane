@@ -106,7 +106,10 @@ void utatane_host_saori_diagnostic(int32_t phase, int32_t status, uint64_t elaps
     reply(saori_channel, 8, payload, (uint32_t)(24 + count));
 }
 
+#include "fmo.h"
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--publish-fmo")) return publish_fmo(argv[2]);
     if (argc != 3) return 64;
     signal(SIGPIPE, SIG_IGN);
     // Libraries may print to stdout. Keep those diagnostics outside the framed channel.

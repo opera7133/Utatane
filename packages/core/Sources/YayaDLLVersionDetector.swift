@@ -17,46 +17,12 @@ public enum YayaDLLVersionDetector {
     }
 
     public static func detect(in data: Data) -> MajorVersion {
-        let bytes = [UInt8](data)
-        func u16(_ offset: Int) -> Int? {
-            guard offset >= 0, offset <= bytes.count - 2 else { return nil }
-            return Int(bytes[offset]) | Int(bytes[offset + 1]) << 8
-        }
-        func u32(_ offset: Int) -> Int? {
-            guard offset >= 0, offset <= bytes.count - 4 else { return nil }
-            return Int(bytes[offset]) | Int(bytes[offset + 1]) << 8
-                | Int(bytes[offset + 2]) << 16 | Int(bytes[offset + 3]) << 24
-        }
-        guard u16(0) == 0x5A4D, let pe = u32(0x3C), u32(pe) == 0x0000_4550,
-              let sectionCount = u16(pe + 6), sectionCount > 0, sectionCount <= 96,
-              let optionalSize = u16(pe + 20), let magic = u16(pe + 24)
+        guard let image = PortableExecutable(data),
+              let (resourceRVA, resourceSize) = image.directory(2), resourceSize >= 24
         else { return .unknown }
-        let optional = pe + 24
-        let directoryOffset: Int
-        switch magic {
-        case 0x10B: directoryOffset = 96
-        case 0x20B: directoryOffset = 112
-        default: return .unknown
-        }
-        guard optionalSize >= directoryOffset + 24,
-              let resourceRVA = u32(optional + directoryOffset + 16), resourceRVA != 0,
-              let resourceSize = u32(optional + directoryOffset + 20), resourceSize >= 24
-        else { return .unknown }
-        let sections = optional + optionalSize
-        func fileOffset(_ rva: Int) -> Int? {
-            for index in 0 ..< sectionCount {
-                let section = sections + index * 40
-                guard let virtualSize = u32(section + 8), let base = u32(section + 12),
-                      let rawSize = u32(section + 16), let raw = u32(section + 20)
-                else { return nil }
-                let length = max(virtualSize, rawSize)
-                if rva >= base, rva - base < length, rva - base < rawSize {
-                    let offset = raw + rva - base
-                    return offset >= 0 && offset < bytes.count ? offset : nil
-                }
-            }
-            return nil
-        }
+        let u16 = image.u16
+        let u32 = image.u32
+        let fileOffset = { image.offset($0) }
         guard let root = fileOffset(resourceRVA) else { return .unknown }
         func directoryChild(_ directory: Int, id: Int?) -> (Int, Bool)? {
             guard let named = u16(directory + 12), let numbered = u16(directory + 14),
@@ -86,7 +52,7 @@ public enum YayaDLLVersionDetector {
               let language = directoryChild(name.0, id: nil), !language.1,
               let versionRVA = u32(language.0), let versionSize = u32(language.0 + 4),
               versionSize >= 92, let version = fileOffset(versionRVA),
-              versionSize <= bytes.count - version,
+              versionSize <= image.bytes.count - version,
               let blockLength = u16(version), blockLength <= versionSize,
               let valueLength = u16(version + 2), valueLength >= 52
         else { return .unknown }

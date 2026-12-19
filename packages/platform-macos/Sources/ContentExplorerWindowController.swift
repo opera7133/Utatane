@@ -113,6 +113,26 @@ final class ContentExplorerModel {
     var entries: [ContentExplorerEntry] = []
     var selectedKind: ContentExplorerKind = .ghost
     var searchText = ""
+    var favoritesOnly = false
+    private let defaults: UserDefaults
+    private static let favoritesKey = "dev.utatane.explorer.favorites"
+    private(set) var favorites: Set<String>
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        favorites = Set(defaults.stringArray(forKey: Self.favoritesKey) ?? [])
+    }
+
+    func toggleFavorite(_ entry: ContentExplorerEntry) {
+        if !favorites.insert(entry.id).inserted {
+            favorites.remove(entry.id)
+        }
+        defaults.set(favorites.sorted(), forKey: Self.favoritesKey)
+        if favoritesOnly {
+            selection.formIntersection(favorites)
+        }
+    }
+
     var selection: Set<String> = []
     var checkedIDs: Set<String> = []
     var updateStatus: String?
@@ -133,7 +153,7 @@ final class ContentExplorerModel {
 
     var filteredEntries: [ContentExplorerEntry] {
         entries.filter { entry in
-            guard entry.kind == selectedKind else { return false }
+            guard entry.kind == selectedKind, !favoritesOnly || favorites.contains(entry.id) else { return false }
             guard !searchText.isEmpty else { return true }
             let query = searchText.lowercased()
             return entry.name.lowercased().contains(query)
@@ -304,7 +324,18 @@ private struct ContentExplorerView: View {
                     model.selection = Set(model.filteredEntries.first.map { [$0.id] } ?? [])
                 }
 
+                Toggle(isOn: $model.favoritesOnly) {
+                    Label("お気に入りのみ", systemImage: "heart.fill")
+                }
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .onChange(of: model.favoritesOnly) { _, enabled in
+                    if enabled {
+                        model.selection.formIntersection(model.favorites)
+                    }
+                }
                 TextField("検索", text: $model.searchText)
+                    .onExitCommand { model.searchText = "" }
                     .textFieldStyle(.roundedBorder)
                     .frame(minWidth: 150, maxWidth: 230)
                     .onChange(of: model.searchText) { _, _ in
@@ -342,6 +373,11 @@ private struct ContentExplorerView: View {
                                     .toggleStyle(.checkbox)
                                     .labelsHidden()
                                     .disabled(!entry.hasBatchAction || model.isUpdating)
+                                Button { model.toggleFavorite(entry) } label: {
+                                    Image(systemName: model.favorites.contains(entry.id) ? "heart.fill" : "heart")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("お気に入り")
                                 Image(systemName: entry.kind.systemImage)
                                     .foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {

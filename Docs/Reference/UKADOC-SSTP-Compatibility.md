@@ -52,7 +52,7 @@ SEND／NOTIFYは`Ghost`または`ReceiverGhostName`で起動中ゴーストを�
 | CompressArchive／ExtractArchive | 🟡 | ghost/master配下に限定した安全なZIP操作。SSP管理下全フォルダや暗号化ZIP完全互換は未対応 |
 | DumpSurface | 🟡 | scope・surface指定・crop・prefix・eventの位置／名前付き引数からPNGを出力。対象ゴーストを選択できる。animation指定で基本パターンを連番出力。別アニメーションの開始・停止、動画・拡縮パターンは未対応 |
 | DumpBalloon | 🟡 | 対象ゴースト・scopeの保持中バルーンをPNGへ出力。位置／名前付き引数、prefix、event、hideを受理。実バルーンとの画素照合は未確認 |
-| GetFMO | 🟡 | 起動中のメイン・呼び出しゴーストの32文字ID、name、keroname、fullname、path、ghostpathと現在のsakura.surface／kero.surfaceをSOH・CRLF区切りで返す。IDはOwned SSTPでも受理。Windows共有メモリ、HWNDとmodulestateは未提供。実アプリと外部クライアントでの往復確認は未実施 |
+| GetFMO | 🟡 | 起動中のメイン・呼び出しゴーストの32文字ID、name、keroname、fullname、path、ghostpathと現在のsakura.surface／kero.surfaceをSOH・CRLF区切りで返す。IDはOwned SSTPでも受理。macOSの共有メモリと一部のmodulestateに対応。実アプリの画面での確認は今後実施 |
 | ReceiverGhostHWnd | ➖ | WindowsのHWND依存のためmacOS対象外 |
 | MoveAsync | ✅ | ループバックのSSTPから対象ゴーストのscope 0を非同期移動。SakuraScript版と同じ引数と完了イベントを利用可能 |
 | SetTrayIcon／SetTrayBalloon | ➖ | macOSに同等のSSP tray／HWND機構がないため対象外 |
@@ -60,3 +60,29 @@ SEND／NOTIFYは`Ghost`または`ReceiverGhostName`で起動中ゴーストを�
 `Command[param1,param2]`と`Reference0`以降の両方の引数形式を受理します。レスポンス追加データはUKADOCどおりヘッダー後の空行に続けて返します。
 
 `GetFMO`のIDはゴーストの配置パスから生成するため、移動すると変わります。`path`はUtataneのコンテンツルート、`ghostpath`はゴーストのルートです。起動中のゴーストがない場合は空の追加データを返します。受信口は引き続きloopback限定です。
+
+### macOSのFMOとREADFMO
+
+[UKADOCのFMO](https://github.com/ukatech/ukadoc-spec/blob/main/spec/fmo-mutex/fmo.md)に合わせ、先頭4バイトに確保サイズ65536をリトルエンディアンで格納します。続くUTF-8本文はGetFMOの各行にCRLFを付け、末尾はNULです。65531バイトに収まるゴースト単位で格納します。外部栞など読み込みを確認できる場合は`modulestate`に`shiori:running`を付けます。WindowsのHWND、MAKOTO・通信異常などの状態は対象外です。
+
+macOS上で同じユーザーから読むには、次の手順を使います。名前末尾のUIDは`id -u`で得た10進数です。
+
+1. POSIX共有メモリ`/utatane_fmo_UID`を読み取り専用で開き、名前付きセマフォ`/utatane_sem_UID`を開きます。
+2. `sem_trywait`で取得できたら内容をコピーし、すぐに`sem_post`で解放します。名前が見つからない場合は次回の更新時に開き直します。
+3. マッピングとハンドルを閉じます。アプリ側の補助プロセスは終了時・親切断時に両方の名前を解放します。状態には最大約1秒の更新間隔があります。
+
+対応版のUtatane ModulesでビルドしたYAYA 5・6では、メインスレッドから`READFMO()`でホストの一覧を読み取れます。`Sakura`と`SakuraUnicode`はどちらも同じUnicode文字列を返します。この通信はSHIORIのプロセス間通信を使い、SSTPの待ち受けポートとは独立しています。外部プロセスによる合成データの読み取りと親終了時の解放、合成辞書による取得を確認済みです。
+
+## 同名のゴーストを選ぶ
+
+Utataneでは `EXECUTE GetFMO` の各行の先頭にある32桁のIDを `ReceiverGhostUUID` に指定できます。名前指定より優先し、不一致の場合は別のゴーストへの配送を防ぎます。起動引数では `--ghost-uuid ID` を使えます。ハイフン付きUUIDも受け付けます。標準化した設置パスのSHA-256先頭16バイトを使うため、移動で変わります。他のベースウェアとのIDの共通性は未確認です。
+
+## ローカルツールからの通知例
+
+`Scripts/claude-code-sstp.py` は標準入力のJSONから `hook_event_name` だけを選び、localhostのゴーストへ渡す例です。イベント名とReferenceの割り当てはUtataneでの利用例です。ゴースト側では `OnClaudeCode` の Reference0 を読みます。入力上限は64 KiBで、本文やコマンド引数は送信対象外です。
+
+```sh
+echo '{"hook_event_name":"Stop"}' | python3 Scripts/claude-code-sstp.py
+```
+
+ツールのコマンド型フックに `python3 /絶対パス/Scripts/claude-code-sstp.py` を登録すると、同じ通知が届きます。起動中のゴーストとローカルSSTPの受信許可が必要です。

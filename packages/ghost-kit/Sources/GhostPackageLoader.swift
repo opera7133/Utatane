@@ -54,6 +54,8 @@ public struct GhostPackageLoader: Sendable {
             characters: characters(from: metadata),
             shioriFilename: commonShiori,
             shioriMacOSFilename: macOSShiori,
+            legacyDiagnostic: LegacyGhostInspection.message(root: rootDirectory, module: commonShiori, version: metadata["shiori.version"]),
+            shioriVersion: metadata["shiori.version"],
             charset: metadata["charset"],
             defaultBalloonDirectoryName: metadata["balloon"],
             allowsShellCharacterNameOverride: Self.boolean(metadata["name.allowoverride"], default: true),
@@ -146,7 +148,7 @@ public struct GhostPackageLoader: Sendable {
             guard FileManager.default.fileExists(atPath: descriptURL.path),
                   let metadata = try? descriptParser.parse(contentsOf: descriptURL)
             else { return nil }
-            return InstalledShell(
+            var shell = InstalledShell(
                 name: metadata["name"] ?? directory.lastPathComponent,
                 directory: directory,
                 characterNames: [
@@ -155,6 +157,8 @@ public struct GhostPackageLoader: Sendable {
                 ].compactMapValues { $0 },
                 secondaryCharacterName: metadata["sakura.name2"]
             )
+            shell.isMenuHidden = metadata["menu"]?.lowercased() == "hidden"
+            return shell
         }.sorted { lhs, rhs in
             if lhs.directory.lastPathComponent == "master" {
                 return true

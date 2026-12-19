@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import UtataneCore
 import UtataneSakuraScript
 
 @MainActor
@@ -122,6 +123,24 @@ final class SakuraScriptSoundPlayer {
         }
         tracks.insert(track, at: 0)
         return track
+    }
+
+    func setProperty(_ value: String, for property: String) throws -> Bool {
+        guard property.lowercased().hasPrefix("currentghost.sound"), let split = property.range(of: ").", options: .backwards) else { return false }
+        let prefix = String(property[..<split.upperBound])
+        guard let name = propertyValue(for: prefix + "name"), let track = tracks.first(where: { $0.loadedFile == name && $0.isLoaded }) else { return false }
+        let command: SakuraScriptSoundCommand
+        switch property[split.upperBound...].lowercased() {
+        case "pause" where value == "1" || value == "0": command = value == "1" ? .pause(file: name) : .resume(file: name)
+        case "playing" where value == "1" || value == "0": command = value == "1" ? .play(file: name, loop: track.propertyValue(for: "loop") == "1", options: []) : .stop(file: name)
+        case "position" where !value.isEmpty && value.allSatisfy { "0123456789:@.-+".contains($0) }: command = .option(file: name, options: ["--seektime=" + value])
+        default: throw PropertySystemError.readOnlyProperty(property)
+        }
+        Task { [weak self, weak track] in
+            guard let self, let track, tracks.contains(where: { $0 === track }) else { return }
+            try? await execute(command)
+        }
+        return true
     }
 
     func propertyValue(for property: String) -> String? {

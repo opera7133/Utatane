@@ -22,7 +22,7 @@ public enum ShellError: LocalizedError, Equatable {
 }
 
 public struct ShellLoader: Sendable {
-    private static let surfaceImageExtensions = ["png", "apng", "gif", "webp"]
+    private static let surfaceImageExtensions = ["png", "apng", "gif", "webp", "bmp", "jpg", "jpeg"]
 
     public static func supportsSurfaceImageExtension(_ value: String) -> Bool {
         surfaceImageExtensions.contains(value.lowercased())

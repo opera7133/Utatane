@@ -8,6 +8,17 @@ import UtataneCore
         .init(id: ghost.rootDirectory.path, name: ghost.name, sakuraName: ghost.characterName(for: 0) ?? ghost.name, keroName: ghost.characterName(for: 1) ?? "")
     }
 
+    private static var cached: [GhostUsageRow] = []
+    private static var sampled: TimeInterval = -.infinity
+    static func propertyRows(_ ghosts: [InstalledGhost]) -> [GhostUsageRow] {
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if uptime - sampled >= 10 {
+            cached = store.rows(installed: ghosts.map(identity))
+            sampled = uptime
+        }
+        return cached
+    }
+
     static func references(_ ghosts: [InstalledGhost]) -> [Int: String] {
         Dictionary(uniqueKeysWithValues: store.rows(installed: ghosts.map(identity)).enumerated().map { ($0.offset, $0.element.shioriValue) })
     }

@@ -41,7 +41,7 @@ func `Describe returns canonical calls and checksum candidates in either wire ch
     for module in ["unknown", "string", "internal_file"] {
         #expect(try describeResponse(["Describe", module, "Digest"])["ErrorDescription"] == "unknown module")
     }
-    #expect(try describeResponse(["Describe", "internal_crypto", "Encrypt"])["ErrorDescription"] == "unknown function")
+    #expect(try describeResponse(["Describe", "internal_crypto", "Encrypt"])["Result"] == "Encrypt")
     for arguments in [["Describe"], ["Describe", "internal_crypto"],
                       ["Describe", "internal_crypto", "Digest", "extra"],
                       ["Describe", "internal_crypto", "Digest", "--unknown=yes"]]

@@ -95,13 +95,13 @@ public struct ShioriResponse: Equatable, Sendable {
     }
 
     public var referenceValues: [Int: String] {
-        Dictionary(uniqueKeysWithValues: headers.entries.compactMap { header in
+        Dictionary(headers.entries.compactMap { header in
             guard header.name.count > 9,
                   header.name.lowercased().hasPrefix("reference"),
                   let index = Int(header.name.dropFirst(9))
             else { return nil }
             return (index, header.value)
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     public func serialized() -> String {

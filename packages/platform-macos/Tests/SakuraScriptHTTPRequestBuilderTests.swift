@@ -76,3 +76,21 @@ private func httpCommand(_ parameters: [String] = [], type: String? = nil, optio
         }
     }
 }
+
+@Test func `transfer info event and HTTP 3`() throws {
+    let tokens = SakuraScriptParser().parse(#"\![execute,http-get,https://example.com/start,--async=OnFetch,--info,--http3,--keep-error-body,--param=private]"#)
+    guard case let .http(command) = tokens.first else { Issue.record("expected HTTP"); return }
+    let prepared = try SakuraScriptHTTPRequestBuilder.prepare(command, masterDirectory: FileManager.default.temporaryDirectory)
+    #expect(command.options.contains("--keep-error-body"))
+    #expect(prepared.request.assumesHTTP3Capable)
+    let url = try #require(URL(string: "https://user:password@example.com/end"))
+    let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])
+    guard case let .notification(id, refs) = HTTPTransferClient.infoEvent(command: command, elapsed: 1.2, response: response, redirects: [url]) else { Issue.record("expected info"); return }
+    #expect(id == "OnExecuteHTTPInfo")
+    #expect(refs[0] == "OnFetch")
+    #expect(refs.values.contains("response_code\u{1}404"))
+    #expect(refs.values.contains("time_total\u{1}1.200"))
+    #expect(refs.values.contains("redirect_url_1\u{1}https://example.com/end"))
+    #expect(!refs.values.contains(where: { $0.contains("password") || $0.contains("private") }))
+    #expect(HTTPTransferClient.infoEvent(command: httpCommand(), elapsed: 1, response: nil) == nil)
+}

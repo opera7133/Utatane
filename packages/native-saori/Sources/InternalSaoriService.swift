@@ -158,6 +158,9 @@ public struct InternalSaoriService: Sendable {
         func format(_ data: Data, as encoding: String) throws -> String {
             try InternalSaoriData.format(data, as: encoding, charset: charset, hrp: options["hrp"])
         }
+        if module == "internal_jwt" || (module == "internal_crypto" && !["Digest", "HMAC", "Compare"].contains(function)) {
+            return try InternalCryptoOperation(args: positional, options: options, charset: charset, now: now()).run(module: module, function: function)
+        }
         switch module {
         case "internal_file":
             guard let mediaReader else { throw Failure("invalid parameter") }

@@ -43,6 +43,9 @@ public enum LegacyTextDecoder {
     }
 
     public static func encode(_ text: String, charset: String) -> Data? {
+        if charset.uppercased() == "CP932" {
+            return transcode(Data(text.utf8), from: "UTF-8", to: "CP932")
+        }
         guard let encoding = encoding(named: charset) else { return nil }
         if let data = text.data(using: encoding) {
             return data

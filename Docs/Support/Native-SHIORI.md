@@ -2,6 +2,12 @@
 
 SHIORIはゴーストの会話や反応を処理するエンジン、SAORIは音声・ファイル・外部サービスなどの機能を追加するモジュールです。このページでは導入、選択、問題が起きたときの診断を説明します。
 
+## 里珠 Proxy と D.N.Proxy の実行環境
+
+里珠は ghost/master/rishu_remote.pl と実行可能なPerlが必要です。読み込み診断で場所を確認し、標準の /usr/bin/perl 以外を使う場合は UTATANE_RISHU_PERL_EXECUTABLE に絶対パスを指定してアプリを再起動してください。フォルダ名もShift_JISの範囲で選びます。ファイル確認後は実際に起動して、追加のPerlモジュールが必要かを確認します。
+
+D.N.Proxyは[.NET 10 の macOS 版](https://dotnet.microsoft.com/download/dotnet/10.0)を使います。Apple SiliconではArm64、Intelではx64を選ぶと、標準のCPU構成で利用できます。端末の dotnet --list-runtimes と、読み込み診断に表示された実行ファイルの場所を照合してください。
+
 ## SHIORIの選択
 
 ### 共通導入版と同梱版
@@ -148,7 +154,11 @@ Utatane 0.2.17以降と次のModulesを組み合わせると、ゴーストへDL
 | `internal_random` | `Bytes`、`Number`、`UUID` | Bytesは1〜1024バイト、NumberはInt64の閉区間、UUIDはv4/v7 |
 | `internal_data` | `Convert`、`Compress`、`Decompress` | text、hex/HEX、base64/base64url、base32、url、bech32。圧縮・展開はgzip/zlib/deflate。brotli/zstdは未対応 |
 | `internal_file` | `MediaInfo`。0.2.20以降では`ImageInfo`、`IsImageLoadable`、`IsMediaLoadable`も対応 | 音声・画像・動画の種類とメタデータ、画像寸法、素材の読込可否。取得できる項目はmacOSの対応形式による |
-| `internal_crypto` | `Digest`、`HMAC`、`Compare` | Digestはmd5/sha1/sha256/sha384/sha512/crc32/adler32、HMACはsha256/sha384/sha512。dataのfile入力に対応。暗号化・鍵生成等は未対応 |
+| `internal_crypto` | `Digest`、`HMAC`、`Compare` | Digestはmd5/sha1/sha256/sha384/sha512/crc32/adler32、HMACはsha256/sha384/sha512。ファイル入力はDigestとHMACのみ |
+| 追加の `internal_crypto` | Encrypt、Decrypt、DeriveKey、TOTP、GenerateKeyPair、Sign、Verify | AES-128/256-GCM、ChaCha20-Poly1305、PBKDF2、HKDF（extract・expand含む）、Ed25519・ES256。ほかの方式は未対応 |
+| `internal_jwt` | Sign、Verify | HS256/384/512、EdDSA（Ed25519）、ES256。Verifyは `--alg=` 必須。expとnbfを確認。発行者・宛先は呼出側で確認 |
+
+[UKADOCの内蔵モジュール仕様](https://github.com/ukatech/ukadoc-spec/tree/main/spec/saori-ex)に沿った部分対応です。追加関数は各引数1 MiBまで。暗号化時は自動生成のnonceを推奨します。明示指定は相互運用向けで、毎回新しい値が必要です。
 
 ### 呼び出し方法
 
@@ -207,12 +217,12 @@ Base64は通常形式・URL形式、パディングあり・なしを受け付�
 `duration`（ミリ秒）、`width`、`height`。取れない値や未知のキーは空になります。
 相対パスは呼び出したゴーストの`ghost/master`基準です。開発用パレットの単体テストでは絶対パスを使ってください。
 改行はバイト値1、NULは除去して返します。未対応形式は種類と値が空です。
-この関数の契約は[OurinのMediaInfo提案](https://github.com/eightman999/Ourin/pull/158)も参照しています。
+各キーの意味は[UKADOCのMediaInfo仕様](https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/internal_file/internal_file.MediaInfo.md)を参照してください。画像の幅と高さを取得する場合は、画像専用の `ImageInfo` も利用できます。
 
 0.2.20以降では、SSP 2.9.27で追加された次の3関数にも対応します。関数の有無は`internal_system`の`ListFunctions`で確認できます。
 
 - `ImageInfo`: パスの後に`width`・`height`などのキーを1〜11個渡すと、画像の画素数を指定した順で返します。画像でなければ`Result`と各値は空です。未知のキーも空になります。EXIFの回転は適用しません。
-- `IsImageLoadable`: パスだけを渡します。`none`（未対応）、`read`（読み取り）、`embed`（素材として利用）、`write`（素材として利用でき、PNGで書き出せる）のいずれかを返します。Utataneのシェルが扱うPNG・APNG・GIF・WebPと、macOSが読み取れるその他の画像形式を区別します。アニメーション画像に`write`は返しません。
+- `IsImageLoadable`: パスだけを渡します。`none`（未対応）、`read`（読み取り）、`embed`（素材として利用）、`write`（素材として利用でき、PNGで書き出せる）のいずれかを返します。Utataneのシェルが扱うPNG・APNG・GIF・WebP・BMP・JPEGと、macOSが読み取れるその他の画像形式を区別します。アニメーション画像に`write`は返しません。
 - `IsMediaLoadable`: パスだけを渡します。macOSの対応する音声・動画の拡張子から`read`または`none`を返します。中身の検査や実際の再生成功を保証する判定ではありません。
 
 相対パスは`ghost/master`基準で、`/`と`\`の両方を受け付けます。ファイルがない場合やディレクトリは400です。画像の情報・可否判定は先頭4MiB以内をImageIOで読み、画素全体は展開しません。その範囲で判別できない画像は情報が空、可否が`none`になる場合があります。同期・`--async`の両方に対応します。
@@ -272,3 +282,15 @@ Diff / 2026-12-20T10:00 / 2026-12-24 / day / --tz=UTC
 カラー合成や画像の切り抜きを使うメーター表示に対応しています。CPU・メモリ使用率と空き物理メモリの概算も取得できます。
 
 暦などのデータを外部サイトから取得する場合、表示にはゴースト側の対応も必要です。華和梨の`textload_charset`で文字コードを指定して読み込む辞書には、華和梨9.2.0以降を使用してください。9.1.0ではこの関数を利用できません。
+
+## Windows版SHIORI・SAORIの試験実行
+
+開発者向けに、一部のWindows DLLをWineなしで別プロセスから呼び出す方法があります。既定では無効です。[試験ホストのセットアップ手順](https://github.com/opera7133/Utatane/blob/main/tools/windows-saori-host/README.md)に従ってPython環境を用意し、信頼できるDLLの実パスとSHA-256を役割ごとに登録してください。移動・更新後は再登録が必要です。
+
+対応するWindows APIとファイル操作には制約があります。独自の依存DLL、Windowsの画面、外部通信、実フォルダからの辞書読み込みが必要な場合は、macOS用の互換モジュールやWine経由の利用を検討してください。
+
+## 古いゴーストの判別
+
+NAR検査では、旧形式のフォルダやファイルの組み合わせ、Windows DLLの公開関数名を調べます。通常の構成で読めたゴーストはエクスプローラとSHIORI読み込み診断でも確認できます。旧形式だけで一覧に出ない場合は、元のNARを検査してください。単に install.txt がない場合は判定を保留します。
+
+[旧SHIORI仕様書](https://usada.sakura.vg/contents/shiori.html)のHTMLソースに残る1.0の getaistringrandom や1.1の getresponse などがあり、request がない場合は旧式の候補です。関数名だけでは確定できません。getresponse の長さ引数はCとDelphiの記述に差があり、戻り値の解放責任や呼出順も実物での確認が必要です。現在は静的診断までです。.ddt や .ddp の復号、旧辞書の自動変換は対象外です。

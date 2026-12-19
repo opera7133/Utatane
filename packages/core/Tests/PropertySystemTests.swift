@@ -34,3 +34,18 @@ func `only writes explicitly writable properties`() async throws {
         try await properties.setValue("Elsewhere", for: "baseware.name")
     }
 }
+
+@Test
+func `list updates drop removed items while keeping session properties`() async throws {
+    let properties = PropertySystem(configuration: .init(basewareName: "Utatane", basewareVersion: "1", values: ["currentghost.name": "Main"]))
+    let keys = ["history.ghost.index(1).name", "rateofuselist(old).name", "pluginlist.index(1).path"]
+    await properties.replaceListSnapshot(Dictionary(uniqueKeysWithValues: keys.map { ($0, "old") }))
+    await properties.replaceListSnapshot(["pluginlist.count": "0"])
+    for key in keys {
+        await #expect(throws: PropertySystemError.unknownProperty(key)) {
+            try await properties.value(for: key)
+        }
+    }
+    #expect(try await properties.value(for: "pluginlist.count") == "0")
+    #expect(try await properties.value(for: "currentghost.name") == "Main")
+}

@@ -47,3 +47,10 @@ func `maps websocket lifecycle events to SHIORI references`() {
         ]
     ))
 }
+
+@Test func `web socket upgrade info`() {
+    let payload = WebSocketSessionEvent.info(url: "wss://example.com", eventID: "OnChat", elapsed: 0.5, status: 101).shioriEvent
+    #expect(payload.id == "OnExecuteWebSocket_Info")
+    #expect(payload.references[2] == "time_total\u{1}0.500")
+    #expect(payload.references[3] == "response_code\u{1}101")
+}

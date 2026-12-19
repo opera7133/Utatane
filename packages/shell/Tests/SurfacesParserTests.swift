@@ -459,3 +459,42 @@ func `parses scoped cursor and tooltip braces`() {
     #expect(elements[1].alpha == 255)
     #expect(elements[1].clipping == nil)
 }
+
+@Test func `legacy seriko wait matches modern patterns`() throws {
+    let surfaces = SurfacesParser().parse("""
+    surface0{
+    1pattern0,101,70,overlay,200,100
+    1pattern1,-1,70,overlay,0,0
+    1pattern2,10,8,scaling,92.5,75
+    1pattern3,0,3,move,1,2
+    1pattern4,0,70,alternativestart,[1,2]
+    1pattern5,0,70,start,6
+    1pattern6,0,70,stop,6
+    }
+    surface1{
+    animation1.pattern0,overlay,101,700,200,100
+    animation1.pattern1,overlay,-1,700,0,0
+    animation1.pattern2,scaling,10,80,92.5,75
+    animation1.pattern3,move,0,30,1,2
+    animation1.pattern4,alternativestart,(1,2)
+    animation1.pattern5,start,6
+    animation1.pattern6,stop,6
+    }
+    """)
+    let legacy = try #require(surfaces[0]?.animations.first?.patterns)
+    let modern = try #require(surfaces[1]?.animations.first?.patterns)
+    #expect(legacy == modern)
+    #expect(legacy.map(\.waitMilliseconds) == [700, 700, 80, 30, 0, 0, 0])
+    #expect(legacy.first { $0.method == "alternativestart" }?.targetAnimationIDs == [1, 2])
+}
+
+@Test func `invalid legacy wait cannot overflow`() throws {
+    let surfaces = SurfacesParser().parse("""
+    surface0{
+    1pattern0,101,\(Int.max),overlay,0,0
+    1pattern1,101,broken,overlay,0,0
+    }
+    """)
+    let patterns = try #require(surfaces[0]?.animations.first?.patterns)
+    #expect(patterns.map(\.waitMilliseconds) == [0, 0])
+}

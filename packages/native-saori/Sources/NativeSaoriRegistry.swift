@@ -7,7 +7,14 @@ public protocol NativeSaoriCalling: Sendable {
 }
 
 public protocol ExternalSaoriModule: AnyObject, Sendable {
+    var diagnosticBackend: String? { get }
     func call(arguments: [String]) -> String
+}
+
+public extension ExternalSaoriModule {
+    var diagnosticBackend: String? {
+        nil
+    }
 }
 
 public struct NativeSaoriWindowFrame: Sendable, Equatable {
@@ -38,6 +45,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
     private let externalModuleFactory: (@Sendable (URL, URL, (any NativeSaoriWindowControlling)?) -> (any ExternalSaoriModule)?)?
     private let managedModulesURL: URL
     private let prefersExternalWindowsDLL: Bool
+    private let usesPathScopedExternalModule: (@Sendable (URL) -> Bool)?
     private var selectedModules: [String: URL] = [:]
     private var externalModules: [String: any ExternalSaoriModule] = [:]
 
@@ -50,6 +58,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         prefersExternalWindowsDLL: Bool = false,
         managedModulesURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Utatane/NativeSaori"),
+        usesPathScopedExternalModule: (@Sendable (URL) -> Bool)? = nil,
         externalModuleFactory: (@Sendable (URL, URL, (any NativeSaoriWindowControlling)?) -> (any ExternalSaoriModule)?)? = nil
     ) {
         self.diagnostics = diagnostics
@@ -57,6 +66,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         self.windowController = windowController
         self.prefersExternalWindowsDLL = prefersExternalWindowsDLL
         self.managedModulesURL = managedModulesURL
+        self.usesPathScopedExternalModule = usesPathScopedExternalModule
         self.externalModuleFactory = externalModuleFactory
     }
 
@@ -85,7 +95,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         {
             externalModules[key] = module
             selectedModules[key] = declaredURL
-            trace("load", module: declaredURL, backend: "Wine DLL", status: 1, started: started)
+            trace("load", module: declaredURL, backend: module.diagnosticBackend ?? "Wine DLL", status: 1, started: started)
             return
         }
         if let declaredURL,
@@ -93,7 +103,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         {
             externalModules[key] = module
             selectedModules[key] = declaredURL
-            trace("load", module: declaredURL, backend: declaredURL.pathExtension.lowercased() == "dll" ? "Wine DLL" : "dylib", status: 1, started: started)
+            trace("load", module: declaredURL, backend: Self.backendName(module, for: declaredURL), status: 1, started: started)
             return
         }
         trace("load", module: declaredURL ?? resolvedModuleURL(path), backend: "unresolved", status: 0, started: started)
@@ -103,8 +113,8 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         lock.withLock {
             let key = moduleKey(path), started = DispatchTime.now().uptimeNanoseconds
             let selected = selectedModules.removeValue(forKey: key)
-            let existed = externalModules.removeValue(forKey: key) != nil
-            trace("unload", module: selected ?? resolvedModuleURL(path), backend: selected.map { $0.pathExtension.lowercased() == "dll" ? "Wine DLL" : "dylib" } ?? "unresolved", status: existed ? nil : 0, started: started)
+            let module = externalModules.removeValue(forKey: key)
+            trace("unload", module: selected ?? resolvedModuleURL(path), backend: Self.backendName(module, for: selected), status: module == nil ? 0 : nil, started: started)
         }
     }
 
@@ -112,7 +122,7 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
         lock.withLock {
             let key = moduleKey(path), started = DispatchTime.now().uptimeNanoseconds
             let selected = selectedModules[key]
-            let backend = selected.map { $0.pathExtension.lowercased() == "dll" ? "Wine DLL" : "dylib" } ?? "unresolved"
+            let backend = Self.backendName(externalModules[key], for: selected)
             guard let module = externalModules[key] else {
                 trace("call", module: resolvedModuleURL(path), backend: backend, status: 0, started: started)
                 return ""
@@ -122,14 +132,22 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
             } else {
                 .init(output: module.call(arguments: arguments), status: nil, responseBytes: 0)
             }
-            trace("call", module: selected ?? resolvedModuleURL(path), backend: backend, status: report.status, started: started, bytes: report.responseBytes)
+            trace("call", module: selected ?? resolvedModuleURL(path), backend: backend, status: report.status, started: started, bytes: report.responseBytes, detail: report.detail)
             return report.output
         }
     }
 
-    private func trace(_ phase: String, module: URL, backend: String, status: Int?, started: UInt64, bytes: Int = 0) {
+    private static func backendName(_ module: (any ExternalSaoriModule)?, for url: URL?) -> String {
+        if let backend = module?.diagnosticBackend {
+            return backend
+        }
+        guard let url else { return "unresolved" }
+        return url.pathExtension.lowercased() == "dll" ? "Wine DLL" : "dylib"
+    }
+
+    private func trace(_ phase: String, module: URL, backend: String, status: Int?, started: UInt64, bytes: Int = 0, detail: String? = nil) {
         diagnostics.record(phase: phase, source: baseDirectoryURL, module: module, backend: backend, status: status,
-                           elapsedMicroseconds: (DispatchTime.now().uptimeNanoseconds &- started) / 1000, responseBytes: UInt64(max(0, bytes)))
+                           elapsedMicroseconds: (DispatchTime.now().uptimeNanoseconds &- started) / 1000, responseBytes: UInt64(max(0, bytes)), detail: detail)
     }
 
     public func response(path: String, request: String) -> String {
@@ -158,7 +176,10 @@ public final class NativeSaoriRegistry: NativeSaoriCalling, @unchecked Sendable 
     }
 
     private func moduleKey(_ path: String) -> String {
-        path.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last
+        if let url = safeExternalModuleURL(path), usesPathScopedExternalModule?(url) == true {
+            return url.resolvingSymlinksInPath().path
+        }
+        return path.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last
             .map(String.init)?.lowercased() ?? ""
     }
 

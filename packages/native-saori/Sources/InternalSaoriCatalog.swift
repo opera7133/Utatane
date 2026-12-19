@@ -48,7 +48,18 @@ enum InternalSaoriCatalog {
             Function("Compress", 2, options: ["data-in", "in", "out", "charset", "level"], candidates: ["Argument1=gzip|zlib|deflate"]),
             Function("Decompress", 2, options: ["data-in", "in", "out", "charset"], candidates: ["Argument1=gzip|zlib|deflate"])
         ],
+        "internal_jwt": [
+            Function("Sign", 3, options: ["header", "key-in"], candidates: ["Argument1=HS256|HS384|HS512|EdDSA|ES256"]),
+            Function("Verify", 2, options: ["alg", "time", "leeway", "key-in"], candidates: ["--alg=HS256|HS384|HS512|EdDSA|ES256"])
+        ],
         "internal_crypto": [
+            Function("Encrypt", 3, options: ["key-in", "data-in", "aad", "aad-in", "iv", "iv-in", "pack", "out", "charset"], candidates: ["Argument1=aes-128-gcm|aes-256-gcm|chacha20-poly1305"]),
+            Function("Decrypt", 3, options: ["key-in", "ciphertext-in", "aad", "aad-in", "iv", "iv-in", "pack", "out", "charset"], candidates: ["Argument1=aes-128-gcm|aes-256-gcm|chacha20-poly1305"]),
+            Function("TOTP", 1, options: ["key-in", "digits", "period", "digest", "time", "charset"], candidates: ["--digest=sha1|sha256|sha384|sha512"]),
+            Function("DeriveKey", 4, options: ["password-in", "salt-in", "digest", "iterations", "info", "info-in", "out", "charset"], candidates: ["Argument1=pbkdf2|hkdf|hkdf-extract|hkdf-expand"]),
+            Function("GenerateKeyPair", 1, candidates: ["Argument1=ed25519|es256"]),
+            Function("Sign", 3, options: ["data-in", "out", "charset"], candidates: ["Argument1=ed25519|es256"]),
+            Function("Verify", 4, options: ["data-in", "signature-in", "charset"], candidates: ["Argument1=ed25519|es256"]),
             Function("Digest", 2, options: ["data-in", "out", "charset"], candidates: ["Argument1=md5|sha1|sha256|sha384|sha512|crc32|adler32"]),
             Function("HMAC", 3, options: ["key-in", "data-in", "out", "charset"], candidates: ["Argument1=sha256|sha384|sha512"]),
             Function("Compare", 2, options: ["a-in", "b-in", "charset"])

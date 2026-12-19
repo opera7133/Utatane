@@ -55,3 +55,40 @@ private func makeVersionResourceDLL(major: Int) -> Data {
     put32(0x298, 5 << 16) // ProductVersion is still 5 in YAYA 6
     return data
 }
+
+@Test
+func `legacy ghost export inspection`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let dll = root.appending(path: "shiori.dll")
+    func write(_ names: [String]) throws {
+        var pe = makeVersionResourceDLL(major: 5)
+        func put(_ index: Int, _ n: UInt32) {
+            withUnsafeBytes(of: n.littleEndian) { pe.replaceSubrange(index ..< index + 4, with: $0) }
+        }
+        put(0xF4, 16)
+        put(0xF8, 0x1000)
+        put(0xFC, 0x200)
+        put(0x218, UInt32(names.count))
+        put(0x220, 0x1040)
+        for (i, name) in names.enumerated() {
+            put(0x240 + i * 4, UInt32(0x1080 + i * 32))
+            let start = 0x280 + i * 32
+            pe.replaceSubrange(start ... start + name.utf8.count, with: Array(name.utf8) + [0])
+        }
+        try pe.write(to: dll)
+    }
+    try write(["getversion", "getresponse"])
+    #expect(LegacyGhostInspection.message(root: root)?.contains("getresponse") == true)
+    try write(["getversion", "getresponse", "_request@8"])
+    #expect(LegacyGhostInspection.message(root: root) == nil)
+    try write(["getversion", "getaistringrandom"])
+    #expect(LegacyGhostInspection.message(root: root)?.contains("getaistringrandom") == true)
+    try Data("getresponse".utf8).write(to: dll)
+    #expect(LegacyGhostInspection.message(root: root) == nil)
+    if let path = ProcessInfo.processInfo.environment["UTATANE_TEST_LEGACY_EXPORT_DLL"] {
+        try Data(contentsOf: URL(filePath: path)).write(to: dll)
+        #expect(LegacyGhostInspection.message(root: root)?.contains("getresponse") == true)
+    }
+}

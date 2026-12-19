@@ -47,6 +47,27 @@ public final class RishuSession: @unchecked Sendable {
         self.timeout = timeout
     }
 
+    public static func diagnostic(directory: URL, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let path = environment["UTATANE_RISHU_PERL_EXECUTABLE"] ?? "/usr/bin/perl"
+        var lines = ["里珠 Proxy / Perl " + path]
+        if !path.hasPrefix("/") || !isExecutable(URL(filePath: path)) {
+            lines.append("Perl実行ファイルを確認できません。UTATANE_RISHU_PERL_EXECUTABLE に実行可能なPerlの絶対パスを指定して再起動してください。")
+        }
+        if let script = remoteScriptURL(in: directory), (try? script.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, FileManager.default.isReadableFile(atPath: script.path) {
+            lines.append(script.lastPathComponent + " 読み取り可")
+        } else {
+            lines.append("ghost/master/rishu_remote.pl が不足、または読み取り不可です。配布元の構成を確認してください。")
+        }
+        if !directory.path.canBeConverted(to: .shiftJIS) {
+            lines.append("配置パスをShift_JISで表せる文字に変更してください。")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func isExecutable(_ url: URL) -> Bool {
+        FileManager.default.isExecutableFile(atPath: url.path) && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
     public static func remoteScriptURL(in directory: URL) -> URL? {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files.first { $0.lastPathComponent.caseInsensitiveCompare("rishu_remote.pl") == .orderedSame }
@@ -104,8 +125,8 @@ public final class RishuSession: @unchecked Sendable {
 
     private func start(deadline: TimeInterval) throws {
         guard process == nil else { return }
-        guard FileManager.default.isExecutableFile(atPath: perlExecutableURL.path) else {
-            throw RishuError.configuration("Perl executable not found")
+        guard Self.isExecutable(perlExecutableURL) else {
+            throw RishuError.configuration(Self.diagnostic(directory: masterDirectoryURL, environment: ["UTATANE_RISHU_PERL_EXECUTABLE": perlExecutableURL.path]))
         }
         let process = Process()
         let inputPipe = Pipe()

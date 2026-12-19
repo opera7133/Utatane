@@ -122,6 +122,12 @@ public final class SakuraScriptPlayer {
     private let parser = SakuraScriptParser()
     private let imageLoader = SurfaceImageLoader()
     let surfaceWindowController: SurfaceWindowController
+    public func applyLegacyBalloonOffsets(_ offsets: [Int: [Int]]) {
+        for (scope, pair) in offsets where pair.count == 2 {
+            balloonWindowController.legacyOffsets[scope] = NSPoint(x: pair[0], y: pair[1])
+        }
+    }
+
     private let balloonWindowController: BalloonWindowController
     public var keyboardGamepad = KeyboardGamepad()
     let geometryProvider: any PresentationGeometryProviding
@@ -150,7 +156,10 @@ public final class SakuraScriptPlayer {
     private var isPlaybackComplete = false
     private var defaultBalloonSurfaceIDs: [Int: Int] = [:]
     private var playbackContinuation: CheckedContinuation<Void, Never>?
-    private let soundPlayer = SakuraScriptSoundPlayer()
+    var menuShells: [InstalledShell] = []
+    public var currentMenuShell: URL?
+    var hiddenShells: Set<URL> = []
+    let soundPlayer = SakuraScriptSoundPlayer()
     var isSoundMuted: Bool {
         get { soundPlayer.isMuted }
         set { soundPlayer.isMuted = newValue }

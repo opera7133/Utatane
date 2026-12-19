@@ -1,7 +1,7 @@
 import Foundation
 import UtataneCore
 
-/// Ordinary native/Wine SAORI metadata. Never accepts request arguments or bodies.
+/// Ordinary SAORI metadata. Never accepts request arguments or bodies.
 public final class SaoriDiagnostics: @unchecked Sendable {
     public static let shared = SaoriDiagnostics()
     private let lock = NSLock()
@@ -16,12 +16,13 @@ public final class SaoriDiagnostics: @unchecked Sendable {
         set { lock.withLock { enabled = newValue } }
     }
 
-    public func record(phase: String, source: URL, module: URL, backend: String, status: Int?, elapsedMicroseconds: UInt64 = 0, responseBytes: UInt64 = 0) {
+    public func record(phase: String, source: URL, module: URL, backend: String, status: Int?, elapsedMicroseconds: UInt64 = 0, responseBytes: UInt64 = 0, detail: String? = nil) {
         guard isEnabled else { return }
         func safe(_ value: String) -> String {
             String(value.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\0", with: "").prefix(2048))
         }
-        store.info("phase=\(safe(phase)) backend=\(safe(backend)) status=\(status.map(String.init) ?? "unknown") elapsed_us=\(elapsedMicroseconds) response_bytes=\(responseBytes) source=\(safe(source.path)) module=\(safe(module.path))", category: "SAORI")
+        let detailField = detail.map { " detail=\(safe($0))" } ?? ""
+        store.info("phase=\(safe(phase)) backend=\(safe(backend)) status=\(status.map(String.init) ?? "unknown") elapsed_us=\(elapsedMicroseconds) response_bytes=\(responseBytes) source=\(safe(source.path)) module=\(safe(module.path))\(detailField)", category: "SAORI")
     }
 
     /// Private helper frame: phase/status Int32, elapsed/size UInt64, then a UTF-8 path.
@@ -41,8 +42,9 @@ public struct NativeSaoriCallReport: Sendable {
     public let output: String
     public let status: Int?
     public let responseBytes: Int
-    public init(output: String, status: Int?, responseBytes: Int) {
-        self.output = output; self.status = status; self.responseBytes = responseBytes
+    public let detail: String?
+    public init(output: String, status: Int?, responseBytes: Int, detail: String? = nil) {
+        self.output = output; self.status = status; self.responseBytes = responseBytes; self.detail = detail
     }
 }
 

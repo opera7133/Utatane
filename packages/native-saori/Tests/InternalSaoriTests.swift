@@ -160,3 +160,52 @@ func `converted line breaks cannot escape a SAORI result header`(_ hex: String) 
     #expect(response.contains("ErrorDescription: not text\r\n"))
     #expect(!response.contains("Injected: true"))
 }
+
+@Test func `internal crypto vectors`() throws {
+    func check(_ args: [String], _ expected: String) throws {
+        let result = try internalResponse("internal_crypto", args)
+        #expect(result.contains("Result: " + expected + "\r\n"))
+    }
+    try check(["TOTP", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "--time=59", "--digits=8"], "94287082")
+    try check(["DeriveKey", "pbkdf2", "password", "salt", "20", "--digest=sha1", "--iterations=4096"], "4b007901b765489abead49d926f721d065a429c1")
+    try check(["DeriveKey", "hkdf", String(repeating: "0b", count: 22), "000102030405060708090a0b0c", "42", "--password-in=hex", "--salt-in=hex", "--info=f0f1f2f3f4f5f6f7f8f9", "--info-in=hex"], "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+    let key = String(repeating: "00", count: 16)
+    let nonce = String(repeating: "00", count: 12)
+    let tag = "58e2fccefa7e3061367f1d57a4e7455a"
+    try check(["Encrypt", "aes-128-gcm", key, "", "--key-in=hex", "--iv=" + nonce, "--out=hex"], nonce + tag)
+    try check(["Decrypt", "aes-128-gcm", key, nonce + tag, "--key-in=hex", "--ciphertext-in=hex"], "")
+    #expect(try internalResponse("internal_crypto", ["Decrypt", "aes-128-gcm", key, nonce + tag + "00", "--key-in=hex", "--ciphertext-in=hex"]).contains("authentication failed"))
+    try check(["Verify", "ed25519", "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g", "eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc", "hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg"], "1")
+}
+
+@Test func `internal JWT vector`() throws {
+    let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzYWt1cmEiLCJleHAiOjQxMDI0NDQ4MDB9.eJKcQzLKm4FjTltXWvPqonVpfwhVaBgpvf9nZw0szuM"
+    let key = "0123456789abcdef0123456789abcdef"
+    let payload = #"{"sub":"sakura","exp":4102444800}"#
+    func jwt(_ args: [String]) throws -> String {
+        try internalResponse("internal_jwt", args)
+    }
+    #expect(try jwt(["Sign", "HS256", key, payload]).contains("Result: " + token))
+    #expect(try jwt(["Verify", token, key, "--alg=HS256"]).contains("Result: " + payload))
+    #expect(try jwt(["Verify", token, key]).contains("invalid parameter"))
+    #expect(try jwt(["Verify", token, key, "--alg=HS256", "--time=4102444800"]).contains("expired"))
+    #expect(try jwt(["Verify", token, key, "--alg=HS256", "--time=4102444800", "--leeway=1"]).contains("Result: " + payload))
+    #expect(try jwt(["Verify", token + "x", key, "--alg=HS256"]).contains("authentication failed"))
+    #expect(try jwt(["Sign", "HS256", "short", payload]).contains("invalid key"))
+}
+
+@Test(arguments: ["ed25519", "es256"])
+func `internal signing round trip`(alg: String) throws {
+    func field(_ name: String, _ args: [String]) throws -> String {
+        let reply = try internalResponse("internal_crypto", args)
+        let row = try #require(reply.components(separatedBy: "\r\n").first { $0.hasPrefix(name + ": ") })
+        return String(row.dropFirst(name.count + 2))
+    }
+    let pair = try internalResponse("internal_crypto", ["GenerateKeyPair", alg]).components(separatedBy: "\r\n")
+    let secret = try String(#require(pair.first { $0.hasPrefix("Value0: ") }).dropFirst(8))
+    let publicKey = try String(#require(pair.first { $0.hasPrefix("Value1: ") }).dropFirst(8))
+    let signature = try field("Result", ["Sign", alg, secret, "message"])
+    #expect(try field("Result", ["Verify", alg, secret, "message", signature]) == "1")
+    #expect(try field("Result", ["Verify", alg, publicKey, "message", signature]) == "1")
+    #expect(try field("Result", ["Verify", alg, publicKey, "changed", signature]) == "0")
+}

@@ -55,11 +55,13 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
     enum Backend: Sendable {
         case dynamicLibrary(NativeShioriSession)
         case windowsDLL(WindowsDLLModuleProcessSession)
+        case emulated(WindowsEmulatedShiori)
 
         func request(_ message: String, propertyReader: NativeShioriPropertyReader?) async throws -> String {
             switch self {
             case let .dynamicLibrary(session): try await session.requestAsync(message, propertyReader: propertyReader)
             case let .windowsDLL(session): try session.request(message)
+            case let .emulated(session): try session.request(message)
             }
         }
 
@@ -67,10 +69,21 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             switch self {
             case .dynamicLibrary: "UTF-8"
             case let .windowsDLL(session): session.charset
+            case let .emulated(session): session.charset
             }
         }
     }
 
+    struct LegacyContext: Sendable {
+        @TaskLocal static var conversation: Shiori2Compatibility.Conversation?
+        let version: String?
+        let surfaces: @MainActor @Sendable () -> [String: String]
+        let receive: @MainActor @Sendable (Shiori2Compatibility.Result) -> Void
+    }
+
+    private let legacy: LegacyContext
+    private var mode: Shiori2Compatibility.Mode
+    private var probing: Task<Shiori2Compatibility.Mode, Never>?
     private let backend: Backend
     private let propertyReader: NativeShioriPropertyReader?
     private let adapter = GhostEventShioriAdapter()
@@ -80,15 +93,22 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
         requestStatus = status
     }
 
-    init(backend: Backend, propertyReader: NativeShioriPropertyReader? = nil) {
+    init(legacy: LegacyContext, backend: Backend, propertyReader: NativeShioriPropertyReader? = nil) {
+        self.legacy = legacy
+        mode = .init(declaration: legacy.version)
         self.backend = backend
         self.propertyReader = propertyReader
     }
 
     func shutdown() async {
-        if case let .dynamicLibrary(session) = backend {
-            do { try await session.closeAsync() }
-            catch { NSLog("SHIORI save failed: %@", error.localizedDescription) }
+        do {
+            switch backend {
+            case let .dynamicLibrary(session): try await session.closeAsync()
+            case let .emulated(session): try session.close()
+            case let .windowsDLL(session): session.close()
+            }
+        } catch {
+            NSLog("SHIORI save failed: %@", error.localizedDescription)
         }
     }
 
@@ -107,11 +127,35 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             context.mouseButton = mouseEvent.button
         }
         let request = adapter.request(for: event, context: context)
+        if mode == .probe {
+            let task = probing ?? Task { [backend, propertyReader] in
+                let query = Shiori2Compatibility.versionRequest(charset: backend.charset)
+                let reply = try? await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
+                return Shiori2Compatibility.Mode(probe: reply)
+            }
+            probing = task
+            mode = await task.value
+            probing = nil
+        }
+        if case let .legacy(minor) = mode {
+            let conversation = LegacyContext.conversation ?? .init()
+            let list = ["oncommunicate", "otherghostname"].contains(request.id?.lowercased() ?? "") ? await legacy.surfaces() : [:]
+            guard let query = Shiori2Compatibility.convert(request, minor: minor, surfaces: list, conversation: conversation) else { return .init(script: nil) }
+            let reply = try await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
+            guard let result = Shiori2Compatibility.Result(reply, for: query) else { throw ExternalModuleRuntimeError.requestFailed(reply.statusCode) }
+            if !result.offsets.isEmpty || result.destination != nil || result.teach != nil {
+                await legacy.receive(result)
+            }
+            return .init(script: result.value.flatMap { $0.isEmpty || $0 == #"\e"# ? nil : SakuraScript(rawValue: $0) }, references: reply.referenceValues)
+        }
         var response = try await ShioriMessageParser.parseResponse(backend.request(request.serialized(), propertyReader: propertyReader))
         if Shiori2Compatibility.shouldRetry(response),
            let legacyRequest = Shiori2Compatibility.eventRequest(from: request)
         {
             response = try await ShioriMessageParser.parseResponse(backend.request(legacyRequest.serialized(), propertyReader: propertyReader))
+            if response.statusCode == 310 || response.statusCode == 204 {
+                return .init(script: nil)
+            }
         }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw ExternalModuleRuntimeError.requestFailed(response.statusCode)

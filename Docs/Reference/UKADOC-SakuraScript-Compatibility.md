@@ -199,7 +199,7 @@ SSP 2.9.45の `\\![gamepad,keyassign,キー名,割り当て先]`、`\\![gamepad,
 
 | コマンド群 | 状況 | 備考 |
 | --- | --- | --- |
-| `\![set,property,...]` | 🟡 | scope別surface.num・animation.num・seriko.defaultsurfaceとseriko.sticky-windowを表示へ反映。sticky-windowはグループを置換し、不正・重複グループを無視。メニュー・カーソル・サウンド等のsetterは未実装 |
+| `\![set,property,...]` | 🟡 | scope別surface.num・animation.num・seriko.defaultsurfaceとseriko.sticky-windowを表示へ反映。sticky-windowはグループを置換し、不正・重複グループを無視。シェル変更メニュー・標準カーソル・音声と数値指定の重なり順も一部反映。下表参照 |
 | `\![get,property,...]` | 🟡 | 複数プロパティを指定イベントのReferenceへ通知。プラグイン由来のスクリプトは発信元プラグインへ完了を返す。`currentghost.balloon.scope(N).validwidth`／`validheight`も取得できる。日時、OS／locale／timezone／uptime、CPU／メモリ使用率（`system.cpu.load`／`system.memory.load`）、空き物理メモリ（`system.memory.phya`、アクティブ・固定・圧縮メモリを差し引いた概算、MB）、ディスク、カーソル、モニター、テーマ、baseware、currentghost.status、scope座標・surface・実行中animation・既定surface・balloon、activeghostlist、ghost／shell／balloon／headline／plugin一覧に対応。`currentghost.sound.count`で保持中の音声の数を、index(N)／要素名指定でname・path・id・position・duration・playing・pause・loop・preload・error・metaを取得できる。サウンドのsetterは未対応。UKADOC全プロパティとの照合は継続中 |
 | `%property[...]` | 🟡 | `get,property`と共通の値を再生中に展開。未登録値の拡充と、変動するAppKit値の取得時更新は継続中 |
 
@@ -258,7 +258,7 @@ SakuraScript以外の仕様について、対応を進める領域をまとめ�
 | SAORI/1.0 | 🟡 | 改修版SHIORI経由の内蔵SAORI（機能一覧・Describeによる引数/候補の照会・正規化・乱数・日時計算・データ変換・gzip/zlib/deflate・MediaInfo・CRC32/Adler32を含む文字列/ファイルのDigest・HMAC・Compare）と非同期イベントを実装。Windows名のタイムゾーン、暗号化等は未対応。SSU等の既存ネイティブ互換も維持。Windows Direct SSTP互換ではない |
 | HEADLINE/2.0 | 🟡 | native `config.txt` とWine DLL fallback。全応答差異は未照合 |
 | DLL規格 | 🟡 | SHIORIはnative実装と限定Wine経路。一般Windows DLLは対象外 |
-| FMO / MUTEX | 🟡 | SSTP `GetFMO`で起動中ゴーストの名前・パス・サーフェスを公開。Windows共有メモリ・MUTEX・HWND互換は対象外 |
+| FMO / MUTEX | 🟡 | SSTP `GetFMO`と[macOSのFMO](UKADOC-SSTP-Compatibility.md#macosのfmoとreadfmo)で起動中ゴーストの名前・パス・サーフェスを公開。Windows共有メモリ・MUTEX・HWND互換は対象外 |
 | Web関連 | 🟡 | homeurl更新、RSS/Atom、SSTP over HTTP中心。全仕様未照合 |
 | Property System | 🟡 | 大文字小文字を無視する値解決、組み込みsystem/baseware値、動的な値登録、書込可否管理をコアに実装。SakuraScript・ゴースト一覧・UI状態との接続は未完 |
 
@@ -295,3 +295,31 @@ SakuraScript以外の仕様について、対応を進める領域をまとめ�
 並行要求で結果を残すには別々の名前を指定してください。進捗通知中のファイル書き出しには未対応です。
 `\![cancel,http,URL]`は、そのURLに一致する実行中の要求をまとめて取り消します。
 ゴーストの終了・再読み込み・切り替え時にも要求を取り消し、終了したゴーストへの通知を破棄します。
+
+## Propertyの読み書きと確認方法
+
+[UKADOCのプロパティ一覧](https://github.com/ukatech/ukadoc-spec/tree/main/list/propertysystem/property-system)のうち、履歴や表示・音声設定の対応範囲を示します。下記のSETはプレイヤーへ反映する操作です。保存先は現在のセッションです。
+
+| Property | GET | SET と制限 |
+| --- | --- | --- |
+| `currentghost.shelllist.index(N).menu` | hidden または空 | hidden でシェル変更メニューから除外。空で再表示。current・名前でも指定可 |
+| `currentghost.mousecursor`、末尾に `.arrow`、`.hand` | 現在の上書き値 | system:arrow、cross、no、hand、grip、finger、text、move、help（各値に system: を付ける）。空で解除。バルーン・独自ファイルは対象外 |
+| `currentghost.seriko.zorder` | 設定したグループ | 数値のスコープ指定に限定 |
+| `currentghost.sound.index(N)` 以下 | 読み込み済み音声の状態 | playing と pause は 0/1、position はシーク指定。非同期で反映 |
+| `history.ghost`、balloon、headline、plugin | count、index(N) や名前から name・path・index | 読取専用。最近使った項目から作成 |
+| `rateofuselist.index(N)`、`rateofuselist(名前)` | name・sakuraname・keroname、boottime・bootminute・percent と weekly・monthly 付きの各値 | 読取専用。使用時間順で先頭は0、累計・7日・30日を集計。最大約10秒のキャッシュあり |
+| `pluginlist` | count、index(N) や名前から id・name・path・index | 読取専用。プラグイン独自値の取得は未対応 |
+| `system.year`、month、day、dayofweek 等 | システム日時 | 読取専用。独立した calendar 名前空間は参照資料で未確認 |
+| `system.power` | source、battery.percent・flag・lifetime | 読取専用。残り時間は秒、不明時は -1 |
+| `system.network` | status・type・ipaddress・cost | 読取専用。接続監視の最新値を使用。従量料金の区分は取得できる範囲で推定 |
+
+手動確認には複数シェルを持つテスト用ゴーストを使います。次の命令を1行ずつ実行し、シェル変更メニューを開き直して項目の消失と復帰を確認します。次に当たり判定の上でポインタを動かして十字と元の形の切り替えを確認します。
+
+```text
+\![set,property,currentghost.shelllist.index(0).menu,hidden]
+\![set,property,currentghost.shelllist.index(0).menu,]
+\![set,property,currentghost.mousecursor,system:cross]
+\![set,property,currentghost.mousecursor,]
+```
+
+音声を1件再生し、`\![set,property,currentghost.sound.index(0).pause,1]` で再生位置が止まり、末尾を 0 にすると進むことを確認します。画面と実際の音による確認は別途必要です。

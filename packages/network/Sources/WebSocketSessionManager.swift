@@ -1,6 +1,7 @@
 import Foundation
 
 public enum WebSocketSessionEvent: Sendable, Equatable {
+    case info(url: String, eventID: String, elapsed: TimeInterval, status: Int?)
     case open(url: String, eventID: String)
     case reconnect(url: String, eventID: String)
     case sslInfo(
@@ -19,6 +20,8 @@ public enum WebSocketSessionEvent: Sendable, Equatable {
 
     public var shioriEvent: (id: String, references: [Int: String]) {
         switch self {
+        case let .info(url, eventID, elapsed, status):
+            ("OnExecuteWebSocket_Info", [0: eventID, 1: url, 2: "time_total\u{1}" + String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), elapsed)].merging(status.map { [3: "response_code\u{1}" + String($0)] } ?? [:]) { _, v in v })
         case let .open(url, eventID):
             (eventID.hasPrefix("On") ? "\(eventID)Open" : "OnExecuteWebSocketOpen", [0: eventID, 1: url, 2: "200"])
         case let .reconnect(url, eventID):
@@ -60,7 +63,7 @@ public actor WebSocketSessionManager {
         url: String,
         eventID: String,
         headers: [String: String] = [:],
-        protocolName: String? = nil,
+        protocolName: String? = nil, info: Bool = false,
         onEvent: @escaping EventHandler
     ) {
         sessions[url]?.cancel(notifies: false)
@@ -73,7 +76,7 @@ public actor WebSocketSessionManager {
             originalURL: url,
             eventID: eventID,
             headers: headers,
-            protocolName: protocolName,
+            protocolName: protocolName, info: info,
             onEvent: onEvent
         )
         sessions[url] = connection
@@ -118,15 +121,17 @@ private final class WebSocketConnection: @unchecked Sendable {
     private var reconnectAttempts = 0
     private var reconnectScheduled = false
     private var closedByUser = false
+    private var infoStarted: TimeInterval?
 
     init(
         url: URL,
         originalURL: String,
         eventID: String,
         headers: [String: String],
-        protocolName: String?,
+        protocolName: String?, info: Bool,
         onEvent: @escaping WebSocketSessionManager.EventHandler
     ) {
+        infoStarted = info ? ProcessInfo.processInfo.systemUptime : nil
         self.originalURL = originalURL
         self.eventID = eventID
         self.onEvent = onEvent
@@ -196,9 +201,21 @@ private final class WebSocketConnection: @unchecked Sendable {
         }
     }
 
+    private func initialInfo() -> WebSocketSessionEvent? {
+        stateLock.withLock {
+            guard let start = infoStarted else { return nil }
+            infoStarted = nil
+            return .info(url: originalURL, eventID: eventID, elapsed: ProcessInfo.processInfo.systemUptime - start, status: (task?.response as? HTTPURLResponse)?.statusCode)
+        }
+    }
+
     private func notifyOpen(isReconnect: Bool) {
         stateLock.withLock { reconnectScheduled = false }
+        let info = initialInfo()
         Task {
+            if let info {
+                await onEvent(info)
+            }
             await onEvent(isReconnect
                 ? .reconnect(url: originalURL, eventID: eventID)
                 : .open(url: originalURL, eventID: eventID))
@@ -224,6 +241,9 @@ private final class WebSocketConnection: @unchecked Sendable {
             return reconnectAttempts
         }
         guard let attempt else { return }
+        if let info = initialInfo() {
+            Task { await onEvent(info) }
+        }
         guard attempt > 0 else {
             Task { await onEvent(.failure(url: originalURL, eventID: eventID, message: "reconnect failed")) }
             return

@@ -38,6 +38,8 @@ targets:
     sources:
       - path: apps/Utatane/Sources
       - path: apps/Utatane/Resources
+      - path: tools/windows-saori-host/utatane-windows-saori-host.py
+        buildPhase: resources
       - path: Content/Bundled
         type: folder
         buildPhase: resources

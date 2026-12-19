@@ -69,6 +69,18 @@ public actor PropertySystem {
         values[key] = value
     }
 
+    public func replaceSnapshot(_ newValues: [String: String]) {
+        values = Self.normalized(newValues)
+    }
+
+    public func replaceListSnapshot(_ snapshot: [String: String]) {
+        values = values.filter { key, _ in
+            !key.hasPrefix("history.") && !key.hasPrefix("rateofuselist.") && !key.hasPrefix("rateofuselist(") &&
+                !key.hasPrefix("pluginlist.") && !key.hasPrefix("pluginlist(")
+        }
+        register(values: snapshot)
+    }
+
     public func register(values newValues: [String: String], writable: Set<String> = []) {
         values.merge(Self.normalized(newValues)) { _, new in new }
         writableProperties.formUnion(writable.map(Self.normalize))

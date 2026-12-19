@@ -625,3 +625,38 @@ func `fast color effects preserve the holes used by interpolated meters`() throw
         }
     }
 }
+
+@Test(arguments: ["bmp", "jpg", "jpeg"])
+@MainActor
+func `legacy surface formats`(ext: String) throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 48, bitsPerPixel: 24))
+    for y in 0 ..< 8 {
+        for x in 0 ..< 16 {
+            let level: CGFloat = x < 8 ? 1 : 0
+            rep.setColor(NSColor(deviceRed: level, green: level, blue: level, alpha: 1), atX: x, y: y)
+        }
+    }
+    let data = try #require(rep.representation(using: ext == "bmp" ? .bmp : .jpeg, properties: [:]))
+    try data.write(to: root.appending(path: "surface0." + ext))
+    let loader = ShellLoader()
+    let asset = try loader.loadSurface(id: 0, from: root)
+    let image = try SurfaceImageLoader().load(asset)
+    let pixelsData = try #require(image.tiffRepresentation)
+    let pixels = try #require(NSBitmapImageRep(data: pixelsData))
+    #expect(pixels.colorAt(x: 0, y: 0)?.alphaComponent == 0)
+    #expect(pixels.colorAt(x: 15, y: 0)?.alphaComponent == 1)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    try png.write(to: root.appending(path: "surface0.pna"))
+    let element = try loader.loadElement(filename: "surface0", from: root)
+    #expect(element.imageURL.pathExtension == ext)
+    let masked = try SurfaceImageLoader().load(element)
+    let maskedPixelsData = try #require(masked.tiffRepresentation)
+    let maskedPixels = try #require(NSBitmapImageRep(data: maskedPixelsData))
+    #expect(maskedPixels.colorAt(x: 0, y: 0)?.alphaComponent == 1)
+    #expect(maskedPixels.colorAt(x: 15, y: 0)?.alphaComponent == 0)
+    try png.write(to: root.appending(path: "surface0.png"))
+    #expect(try loader.loadSurface(id: 0, from: root).imageURL.pathExtension == "png")
+}

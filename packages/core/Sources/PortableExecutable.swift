@@ -1,0 +1,73 @@
+import Foundation
+
+/// Bounded, file-backed PE sections only. No loader or code execution.
+struct PortableExecutable {
+    let bytes: Data
+    private var sections = 0
+    private var count = 0
+    private var directories = 0
+
+    init?(_ data: Data) {
+        bytes = data.startIndex == 0 ? data : Data(data)
+        guard u16(0) == 0x5A4D, let pe = u32(0x3C), u32(pe) == 0x0000_4550,
+              let sectionCount = u16(pe + 6), sectionCount > 0, sectionCount <= 96,
+              let optionalSize = u16(pe + 20), let magic = u16(pe + 24)
+        else { return nil }
+        let optional = pe + 24
+        let directoryOffset: Int
+        switch magic {
+        case 0x10B: directoryOffset = 96
+        case 0x20B: directoryOffset = 112
+        default: return nil
+        }
+        guard optionalSize >= directoryOffset else { return nil }
+        directories = optional + directoryOffset
+        sections = optional + optionalSize
+        count = sectionCount
+        guard sections + count * 40 <= bytes.count else { return nil }
+    }
+
+    func u16(_ offset: Int) -> Int? {
+        guard offset >= 0, offset <= bytes.count - 2 else { return nil }
+        return Int(bytes[offset]) | Int(bytes[offset + 1]) << 8
+    }
+
+    func u32(_ offset: Int) -> Int? {
+        guard offset >= 0, offset <= bytes.count - 4 else { return nil }
+        return Int(bytes[offset]) | Int(bytes[offset + 1]) << 8
+            | Int(bytes[offset + 2]) << 16 | Int(bytes[offset + 3]) << 24
+    }
+
+    func directory(_ index: Int) -> (Int, Int)? {
+        let entry = directories + 8 * index
+        guard entry + 8 <= sections, let rva = u32(entry), rva != 0, let size = u32(entry + 4) else { return nil }
+        return (rva, size)
+    }
+
+    func offset(_ rva: Int, length: Int = 1) -> Int? {
+        for index in 0 ..< count {
+            let section = sections + index * 40
+            guard let base = u32(section + 12), let size = u32(section + 16), let raw = u32(section + 20) else { return nil }
+            let delta = rva - base
+            if delta >= 0, delta + length <= size, raw + delta + length <= bytes.count {
+                return raw + delta
+            }
+        }
+        return nil
+    }
+
+    var exportNames: Set<String> {
+        guard let (rva, size) = directory(0), size >= 40, let table = offset(rva, length: 40),
+              let n = u32(table + 24), (1 ... 4096).contains(n),
+              let names = u32(table + 32), let pointers = offset(names, length: n * 4) else { return [] }
+        var result = Set<String>()
+        for i in 0 ..< n {
+            guard let address = u32(pointers + i * 4), let start = offset(address),
+                  let end = bytes[start ..< min(start + 128, bytes.count)].firstIndex(of: 0),
+                  offset(address, length: end - start + 1) != nil else { return [] }
+            let name = String(decoding: bytes[start ..< end], as: UTF8.self).lowercased()
+            result.insert(String(name.drop(while: { $0 == "_" }).prefix(while: { $0 != "@" })))
+        }
+        return result
+    }
+}

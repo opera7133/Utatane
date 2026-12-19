@@ -20,6 +20,7 @@ import UtataneRealtime
 import UtataneRuntime
 import UtataneSakuraScript
 import UtataneShell
+import UtataneShiori
 import UtataneWindowsShiori
 
 extension Notification.Name {
@@ -340,6 +341,7 @@ private struct UtataneRootView: View {
     @State private var shioriDiagnosticsController: SHIORIDiagnosticsWindowController?
     @State private var diagnosticModuleCatalog: SignedModuleCatalog?
     @State private var isResolvingGhostModules = false
+    @State private var shioriActive: Set<URL> = []
     @State private var shioriInitializationResults: [URL: String] = [:]
     @State private var makotoDisabledGhostIDs: Set<URL> = []
     @StateObject private var layoutPresetStore = LayoutPresetStore()
@@ -500,6 +502,8 @@ private struct UtataneRootView: View {
             }
         }
         .applicationRuntimeTask(in: applicationDelegate.runtimeTasks, key: "startup") {
+            applicationDelegate.fmoPublisher = FMOPublisher(helper: NativeShioriProcessSession.defaultHostURL)
+            refreshFMO()
             applicationDelegate.onTerminationRequest = { reason, menuScope, windowScope in
                 requestApplicationTermination(
                     reason: reason,
@@ -602,6 +606,7 @@ private struct UtataneRootView: View {
             }
             systemInputMonitor.start()
             networkStatusMonitor.onChange = { snapshot in
+                MacOSPropertySnapshot.network = snapshot
                 broadcastEvent(.shiori(id: "OnNetworkStatusChange", references: snapshot.references))
             }
             networkStatusMonitor.start()
@@ -747,6 +752,7 @@ private struct UtataneRootView: View {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
                 tickCount += 1
+                refreshFMO()
                 let dispatchState = isTransitioningGhost ? "transitioning" : (session == nil ? "no-session" : "ready")
                 if dispatchState != previousDispatchState {
                     AppLogStore.shared.info(
@@ -982,6 +988,11 @@ private struct UtataneRootView: View {
         ))
     }
 
+    private func sharedListProperties() -> [String: String] {
+        let plugins = installedPlugins.map { PropertyLists.Plugin(id: $0.id, name: $0.name, path: $0.directory.path) }
+        return PropertyLists.values(recent: recentContentStore.items, plugins: plugins, usage: GhostUsageHistory.propertyRows(model.ghosts))
+    }
+
     private func registerCurrentGhostProperties() async {
         var values = MacOSPropertySnapshot.values(geometryProvider: presentationGeometry)
         values["baseware.windowmode"] = networkSettings.windowMode.sspIdentifier
@@ -1017,7 +1028,7 @@ private struct UtataneRootView: View {
             values["balloonlist.index(\(index)).index"] = String(index)
         }
         values["headlinelist.count"] = String(installedHeadlines.count)
-        values["pluginlist.count"] = String(installedPlugins.count)
+        values.merge(sharedListProperties()) { _, new in new }
         if let currentGhost {
             values["currentghost.name"] = currentGhost.name
             values["currentghost.sakuraname"] = currentGhost.characters.first(where: { $0.scope == 0 })?.name ?? currentGhost.name
@@ -1071,7 +1082,7 @@ private struct UtataneRootView: View {
                 )
             }
         }
-        await propertySystem.register(values: values)
+        await propertySystem.replaceSnapshot(values)
     }
 
     private func sendEvent(_ event: GhostEvent) {
@@ -1348,6 +1359,7 @@ private struct UtataneRootView: View {
     }
 
     private func dispatchBatteryEvents(snapshot: BatterySnapshot) {
+        MacOSPropertySnapshot.battery = snapshot
         for eventID in batteryTransitionDetector.consume(snapshot) {
             broadcastEvent(.shiori(id: eventID, references: snapshot.references))
         }
@@ -2161,6 +2173,7 @@ private struct UtataneRootView: View {
             }
         }
         if let called = calledGhosts.removeValue(forKey: ghost.id) {
+            refreshFMO()
             _ = await called.stop()
         }
         let raisesChangingEvent = nextGhostTransitionRaisesEvent
@@ -2273,6 +2286,7 @@ private struct UtataneRootView: View {
                 }
                 httpRequests.cancel(reportFailure: false)
                 session = nil
+                refreshFMO()
                 scriptPlayer.keyboardGamepad.reset()
                 configureContextMenu()
                 _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
@@ -2296,6 +2310,7 @@ private struct UtataneRootView: View {
             }
             httpRequests.cancel(reportFailure: false)
             session = nil
+            refreshFMO()
             scriptPlayer.keyboardGamepad.reset()
             configureContextMenu()
             _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
@@ -2339,6 +2354,7 @@ private struct UtataneRootView: View {
         speechHistoryWindowController.close()
         httpRequests.cancel(reportFailure: false)
         session = nil
+        refreshFMO()
         balloon = nil
         currentGhost = ghost
         configureMenuBarIcon(for: ghost)
@@ -2366,6 +2382,7 @@ private struct UtataneRootView: View {
             guard let shellChoice = selectionStore.resolveShell(for: ghost) else {
                 throw AppError.missingResource("shell")
             }
+            scriptPlayer.configureShellMenu(ghost.shells, selected: shellChoice.id)
             selectedShell = shellChoice
             try show(shell: shellChoice, restoring: reloadPresentation)
             surfaceWindowController.onScriptMoveFrame = { finalFrame in
@@ -2980,6 +2997,7 @@ private struct UtataneRootView: View {
                 onNotificationScript: { [weak gamepad] script in await gamepad?.executeNotificationScript(script) }
             )
             session = ghostSession
+            refreshFMO()
             configureContextMenu()
             _ = try? await ghostSession.start(event: SHIORIEventFactory.initialize(isReload: isReload))
             GhostUsageHistory.store.begin(GhostUsageHistory.identity(ghost))
@@ -3109,6 +3127,7 @@ private struct UtataneRootView: View {
         } catch {
             httpRequests.cancel(reportFailure: false)
             session = nil
+            refreshFMO()
             balloon = nil
             return .failure(error)
         }
@@ -3145,12 +3164,48 @@ private struct UtataneRootView: View {
         "utatane.ghost.hasBooted." + Data(ghost.rootDirectory.standardizedFileURL.path.utf8).base64EncodedString()
     }
 
+    private func fmoRecords() -> [SSTPFMORecord] {
+        var targets: [(InstalledGhost, InstalledShell?, SakuraScriptPlayer)] = []
+        if let currentGhost, session != nil {
+            targets.append((currentGhost, selectedShell, scriptPlayer))
+        }
+        targets.append(contentsOf: calledGhosts.values.map { ($0.ghost, $0.shell, $0.player) })
+        return targets.sorted { $0.0.rootDirectory.path < $1.0.rootDirectory.path }.map { ghost, shell, player in
+            SSTPFMORecord(
+                ghostDirectory: ghost.rootDirectory,
+                basewareDirectory: ContentRoot.contentDirectory,
+                name: ghost.characterName(for: 0, shell: shell) ?? ghost.name,
+                partnerName: ghost.characterName(for: 1, shell: shell) ?? "",
+                fullName: ghost.name,
+                surfaces: Dictionary(uniqueKeysWithValues: [0, 1].compactMap { scope in
+                    player.runtimePropertyValue(for: "currentghost.scope(\(scope)).surface.num")
+                        .flatMap(Int.init).map { (scope, $0) }
+                }), shioriRunning: shioriActive.contains(ghost.id)
+            )
+        }
+    }
+
+    @discardableResult
+    private func refreshFMO() -> String {
+        let records = fmoRecords()
+        let text = SSTPFMORecord.serialize(records)
+        FMOSnapshot.current = text
+        applicationDelegate.fmoPublisher?.update(records)
+        return text
+    }
+
     private func personalityEngine(for ghost: InstalledGhost) throws -> any PersonalityEngine {
         let base: any PersonalityEngine
         do {
             base = try basePersonalityEngine(for: ghost)
+            if base is ExternalSHIORIPersonalityEngine || base is POSIXShioriPersonalityEngine || base is ShiolinkPersonalityEngine {
+                shioriActive.insert(ghost.id)
+            } else {
+                shioriActive.remove(ghost.id)
+            }
             shioriInitializationResults[ghost.id] = "\(Date().formatted()): OK — \(String(reflecting: type(of: base)))"
         } catch {
+            shioriActive.remove(ghost.id)
             shioriInitializationResults[ghost.id] = "\(Date().formatted()): FAILED — \(error.localizedDescription)"
             throw error
         }
@@ -3174,6 +3229,13 @@ private struct UtataneRootView: View {
     }
 
     private func selectStartupGhost() {
+        let arguments = CommandLine.arguments
+        if let option = arguments.firstIndex(of: "--ghost-uuid"), arguments.indices.contains(option + 1),
+           let target = model.ghosts.first(where: { SSTPFMORecord.matches(identifier: arguments[option + 1], directory: $0.rootDirectory) })
+        {
+            selectedGhostID = target.id
+            return
+        }
         switch networkSettings.startupBehavior {
         case .restore:
             let restoredGhost = model.ghosts.first {
@@ -3200,6 +3262,38 @@ private struct UtataneRootView: View {
 
     private func basePersonalityEngine(for ghost: InstalledGhost) throws -> any PersonalityEngine {
         let ghostID = ghost.id
+        let legacy = ExternalSHIORIPersonalityEngine.LegacyContext(version: ghost.shioriVersion, surfaces: {
+            var result = [String: String]()
+            for record in fmoRecords() where record.ghostDirectory != ghostID {
+                if let first = record.surfaces[0], let second = record.surfaces[1] {
+                    result[record.name] = "\(first),\(second)"
+                    result[record.fullName] = result[record.name]
+                }
+            }
+            return result
+        }, receive: { result in
+            let runtime = calledGhosts[ghostID]
+            guard currentGhost?.id == ghostID || runtime != nil else { return }
+            (runtime?.player ?? scriptPlayer).applyLegacyBalloonOffsets(result.offsets)
+            if let teach = result.teach, teach != .more {
+                if let runtime {
+                    runtime.finishLegacyTeach(retry: teach == .advice)
+                } else if teach == .advice {
+                    _ = teachHistory.popLast()
+                } else {
+                    teachHistory.removeAll()
+                }
+            }
+            let incoming = ExternalSHIORIPersonalityEngine.LegacyContext.conversation
+            if let target = result.destination, !target.isEmpty, let age = result.age,
+               age > (incoming?.age ?? -1),
+               let sentence = result.value, !sentence.isEmpty
+            {
+                ExternalSHIORIPersonalityEngine.LegacyContext.$conversation.withValue(.init(age: age, external: incoming?.external ?? false)) {
+                    deliverCommunication(from: ghost, target: target, sentence: sentence)
+                }
+            }
+        })
         let propertyReader: NativeShioriPropertyReader = { property in
             if let runtime = calledGhosts[ghostID] {
                 return await runtime.nativeShioriProperty(property)
@@ -3221,7 +3315,7 @@ private struct UtataneRootView: View {
         if let selection = try GhostShioriSelectionStore().selection(for: ghost.id) {
             let module = try selection.validatedModuleURL()
             reportInternalSaoriCompatibility(module)
-            return try ExternalSHIORIPersonalityEngine(backend: .dynamicLibrary(
+            return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .dynamicLibrary(
                 NativeShioriSession(
                     directoryURL: masterDirectory, selectedModule: selection,
                     stateDirectoryURL: stateDirectory,
@@ -3235,7 +3329,7 @@ private struct UtataneRootView: View {
            let dll = ContentRoot.shioriModuleURL(for: ghost), dll.pathExtension.lowercased() == "dll",
            let configuration = ContentRoot.windowsDLLConfiguration(for: dll, charset: ghost.charset ?? "Shift_JIS")
         {
-            return try ExternalSHIORIPersonalityEngine(backend: .windowsDLL(
+            return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .windowsDLL(
                 WindowsDLLModuleProcessSession(configuration: configuration)
             ))
         }
@@ -3255,7 +3349,7 @@ private struct UtataneRootView: View {
                 return try POSIXShioriPersonalityEngine(masterDirectoryURL: masterDirectory, moduleURL: moduleURL, kind: kind)
             }
             reportInternalSaoriCompatibility(moduleURL)
-            return try ExternalSHIORIPersonalityEngine(backend: .dynamicLibrary(
+            return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .dynamicLibrary(
                 NativeShioriSession(
                     directoryURL: masterDirectory, moduleURL: moduleURL,
                     stateDirectoryURL: stateDirectory,
@@ -3267,6 +3361,14 @@ private struct UtataneRootView: View {
                 )
             ), propertyReader: propertyReader)
         }
+        // An explicit DLL approval also selects the original engine ahead of dictionary heuristics.
+        if let module = ContentRoot.shioriModuleURL(for: ghost),
+           let session = try emulatedDLLSettings?.openApprovedShiori(
+               module, masterDirectory: masterDirectory, charset: ghost.charset ?? "Shift_JIS", stateDirectory: stateDirectory
+           )
+        {
+            return ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .emulated(session))
+        }
         let detectedShiori = ShioriCatalog.identify(
             masterDirectory: masterDirectory,
             declaredModuleFilename: ghost.shioriFilename
@@ -3277,7 +3379,7 @@ private struct UtataneRootView: View {
             let resolver = UtataneModuleResolver(allowsFallback: networkSettings.allowsShioriFallback)
             if let module = try resolver.moduleURL(for: kind, masterDirectoryURL: masterDirectory, declaredModuleFilename: ghost.shioriFilename) {
                 reportInternalSaoriCompatibility(module)
-                return try ExternalSHIORIPersonalityEngine(backend: .dynamicLibrary(
+                return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .dynamicLibrary(
                     NativeShioriSession(
                         directoryURL: masterDirectory, moduleURL: module, selectedKind: kind,
                         stateDirectoryURL: stateDirectory,
@@ -3332,7 +3434,7 @@ private struct UtataneRootView: View {
             switch moduleURL.pathExtension.lowercased() {
             case "dylib", "so", "bundle":
                 reportInternalSaoriCompatibility(moduleURL)
-                return try ExternalSHIORIPersonalityEngine(backend: .dynamicLibrary(
+                return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .dynamicLibrary(
                     NativeShioriSession(
                         directoryURL: masterDirectory, moduleURL: moduleURL,
                         stateDirectoryURL: stateDirectory,
@@ -3350,7 +3452,7 @@ private struct UtataneRootView: View {
                 ) else {
                     throw AppError.windowsShioriUnavailable
                 }
-                return try ExternalSHIORIPersonalityEngine(backend: .windowsDLL(
+                return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .windowsDLL(
                     WindowsDLLModuleProcessSession(configuration: configuration)
                 ))
             default:
@@ -3408,8 +3510,15 @@ private struct UtataneRootView: View {
         }
     }
 
+    private var emulatedDLLSettings: WindowsEmulatedDLLSettings? {
+        Bundle.main.url(forResource: "utatane-windows-saori-host", withExtension: "py").flatMap {
+            WindowsEmulatedDLLSettings(environment: ProcessInfo.processInfo.environment, helper: $0)
+        }
+    }
+
     private func nativeSaoriRegistry(for masterDirectory: URL, onEvent: (@Sendable (InternalSaoriEvent) -> Void)? = nil) -> NativeSaoriRegistry {
         let callback = onEvent ?? internalSaoriEventHandler(for: masterDirectory.deletingLastPathComponent().deletingLastPathComponent())
+        let emulatedSaori = emulatedDLLSettings
         return NativeSaoriRegistry(
             baseDirectoryURL: masterDirectory,
             windowController: NativeSaoriWindowAdapter(
@@ -3419,6 +3528,7 @@ private struct UtataneRootView: View {
             prefersExternalWindowsDLL: winePreferredGhostIDs.contains(
                 masterDirectory.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
             ),
+            usesPathScopedExternalModule: { emulatedSaori?.approvesSaori($0) == true },
             externalModuleFactory: { moduleURL, resourceDirectory, windowController in
                 switch moduleURL.pathExtension.lowercased() {
                 case "dylib", "so", "bundle":
@@ -3430,6 +3540,17 @@ private struct UtataneRootView: View {
                     ) else { return nil }
                     return ExternalSaoriModuleSession(backend: .nativeProcess(session))
                 case "dll":
+                    if let emulatedSaori, emulatedSaori.approvesSaori(moduleURL) {
+                        do {
+                            return try emulatedSaori.openSaori(moduleURL)
+                        } catch {
+                            SaoriDiagnostics.shared.record(
+                                phase: "load", source: masterDirectory, module: moduleURL,
+                                backend: WindowsEmulatedSaori.backendName, status: 0, detail: error.localizedDescription
+                            )
+                            return nil
+                        }
+                    }
                     guard let configuration = ContentRoot.windowsDLLConfiguration(for: moduleURL),
                           let session = try? WindowsDLLModuleProcessSession(configuration: configuration)
                     else { return nil }
@@ -3448,6 +3569,7 @@ private struct UtataneRootView: View {
     private func handleHTTP(_ command: SakuraScriptHTTPRequest, lease: HTTPRequestTracker.Lease) async -> SakuraScript? {
         guard let activeSession = session, let currentGhost else { return nil }
         let masterDirectory = currentGhost.rootDirectory.appending(path: "ghost/master", directoryHint: .isDirectory)
+        var started: TimeInterval?
         let destination = SakuraScriptHTTPRequestBuilder.destination(command, masterDirectory: masterDirectory, invocationID: lease.id)
         do {
             let prepared = try SakuraScriptHTTPRequestBuilder.prepare(command, masterDirectory: masterDirectory,
@@ -3481,14 +3603,19 @@ private struct UtataneRootView: View {
             } else {
                 nil
             }
+            let start = ProcessInfo.processInfo.systemUptime
+            started = start
+            let keepErrorBody = !command.isFeed && !command.isCalendar && command.options.contains { $0.lowercased() == "--keep-error-body" }
             let transfer = try await HTTPTransferClient.perform(
                 request,
                 progress: progress,
                 streaming: streaming,
                 bodyFileURL: prepared.bodyFileURL,
-                outputFileURL: command.isFeed || command.isCalendar ? nil : destination
+                outputFileURL: command.isFeed || command.isCalendar ? nil : destination,
+                keepErrorBody: keepErrorBody
             )
             try Task.checkCancellation()
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
             let data = transfer.data
             let response = transfer.response
             let httpResponse = response as? HTTPURLResponse
@@ -3502,9 +3629,28 @@ private struct UtataneRootView: View {
                 _ = try? await activeSession.handle(event: event)
             }
             try Task.checkCancellation()
+            started = nil
+            if let event = HTTPTransferClient.infoEvent(command: command, elapsed: elapsed, response: httpResponse, redirects: transfer.redirects) {
+                _ = try? await activeSession.handle(event: event)
+            }
+            try Task.checkCancellation()
             let statusCode = httpResponse?.statusCode ?? 0
             let cookie = httpResponse?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
             let headers = Self.httpResponseHeaders(httpResponse)
+            func httpResult() throws -> String {
+                let result: String
+                switch command.output {
+                case .file:
+                    guard let destination = transfer.fileURL else { throw CocoaError(.fileWriteUnknown) }
+                    result = destination.path
+                case let .memory(characterEncoding):
+                    result = Self.httpResponseText(data.prefix(128 * 1024), encoding: characterEncoding)
+                        .replacingOccurrences(of: "\r\n", with: "\u{1}")
+                        .replacingOccurrences(of: "\r", with: "\u{1}")
+                        .replacingOccurrences(of: "\n", with: "\u{1}")
+                }
+                return result
+            }
             if !(200 ..< 300).contains(statusCode) {
                 guard let eventID = command.eventID else { return nil }
                 let event = if command.isCalendar {
@@ -3524,10 +3670,11 @@ private struct UtataneRootView: View {
                         headers: headers
                     )
                 } else {
-                    SHIORIEventFactory.executeHTTPFailure(
+                    try SHIORIEventFactory.executeHTTPFailure(
                         eventID: eventID,
                         method: command.method,
                         url: command.url,
+                        result: keepErrorBody ? httpResult() : destination?.path ?? "",
                         reason: String(statusCode),
                         cookie: cookie,
                         headers: headers
@@ -3582,17 +3729,7 @@ private struct UtataneRootView: View {
                 }
             }
 
-            let result: String
-            switch command.output {
-            case .file:
-                guard let destination = transfer.fileURL else { throw CocoaError(.fileWriteUnknown) }
-                result = destination.path
-            case let .memory(characterEncoding):
-                result = Self.httpResponseText(data.prefix(128 * 1024), encoding: characterEncoding)
-                    .replacingOccurrences(of: "\r\n", with: "\u{1}")
-                    .replacingOccurrences(of: "\r", with: "\u{1}")
-                    .replacingOccurrences(of: "\n", with: "\u{1}")
-            }
+            let result = try httpResult()
             guard let eventID = command.eventID else { return nil }
             return try await activeSession.handle(event: SHIORIEventFactory.executeHTTPComplete(
                 eventID: eventID,
@@ -3605,6 +3742,9 @@ private struct UtataneRootView: View {
             ))
         } catch {
             guard lease.mayReportFailure else { return nil }
+            if let started, let event = HTTPTransferClient.infoEvent(command: command, elapsed: ProcessInfo.processInfo.systemUptime - started, response: nil) {
+                _ = try? await activeSession.handle(event: event)
+            }
             if (error as NSError).domain == NSURLErrorDomain,
                (error as NSError).code == NSURLErrorTimedOut
             {
@@ -3930,12 +4070,12 @@ private struct UtataneRootView: View {
 
     private func handleWebSocket(_ command: SakuraScriptWebSocketCommand) async {
         switch command {
-        case let .connect(url, eventID, headerLines, protocolName):
+        case let .connect(url, eventID, headerLines, protocolName, info):
             await webSocketManager.connect(
                 url: url,
                 eventID: eventID,
                 headers: webSocketHeaders(headerLines),
-                protocolName: protocolName
+                protocolName: protocolName, info: info
             ) { event in
                 await handleWebSocketEvent(event)
             }
@@ -4025,6 +4165,7 @@ private struct UtataneRootView: View {
                 uniqueKeysWithValues: characters.map { ($0.scope, $0.defaultBalloonSurfaceID) }
             )
         )
+        scriptPlayer.currentMenuShell = installedShell.id
         selectedShell = installedShell
         if let currentGhost {
             scriptPlayer.updateEnvironmentVariables([
@@ -4789,6 +4930,7 @@ private struct UtataneRootView: View {
             speechHistoryWindowController.close()
             httpRequests.cancel(reportFailure: false)
             session = nil
+            refreshFMO()
             currentGhost = nil
             selectedShell = nil
             balloon = nil
@@ -5793,6 +5935,9 @@ private struct UtataneRootView: View {
                 let selectedModule = module
                 additionalInspection = { DNProxyPreflight().inspect(directoryURL: master, moduleURL: selectedModule).report }
             }
+            if userSelection == nil, ghost.shioriFilename?.lowercased().hasSuffix("rishu_proxy.dll") == true {
+                additionalInspection = { RishuSession.diagnostic(directory: master) }
+            }
             return SHIORIDiagnosticTarget(
                 id: ghost.id.path, name: ghost.name, selectedFilename: ghost.shioriFilename,
                 macOSOverride: ghost.shioriMacOSFilename, moduleURL: module,
@@ -5809,6 +5954,9 @@ private struct UtataneRootView: View {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Utatane")
         let master = ghost.rootDirectory.appending(path: "ghost/master")
         var lines = ["SHIORI / SAORI requirements:"]
+        if let message = ghost.legacyDiagnostic {
+            lines.append(message)
+        }
         do { _ = try GhostModuleDeclaration.read(from: master) }
         catch { lines.append("ERROR: Invalid or unreadable utatane-modules.json: \(error)") }
         let hasSelection = (try? GhostShioriSelectionStore().selection(for: ghost.id)) != nil
@@ -5837,7 +5985,7 @@ private struct UtataneRootView: View {
             }
         }
         lines.append("Catalog: " + (diagnosticModuleCatalog == nil ? "not checked in this app session" : "signature verified in this app session"))
-        lines.append("Install / retry: switch to this ghost, or open the module catalog. Native macOS SAORI uses dylib; Windows DLLs require a configured Wine host.")
+        lines.append("Install / retry: switch to this ghost, or open the module catalog. Native macOS SAORI uses dylib; Windows DLLs can use the experimental helper with explicit approval or a configured Wine host.")
         return lines.joined(separator: "\n")
     }
 
@@ -5910,6 +6058,7 @@ private struct UtataneRootView: View {
         defer { statusWindowController.hide(token: token) }
         for runtime in Array(calledGhosts.values) {
             calledGhosts.removeValue(forKey: runtime.ghost.id)
+            refreshFMO()
             _ = await runtime.stop()
         }
         for runtime in Array(cachedCalledGhosts.values) {
@@ -6326,7 +6475,12 @@ private struct UtataneRootView: View {
         let selected = menuShell(for: target)
         return .submenu(
             title: String(localized: "Shell"),
-            items: (ghost?.shells ?? []).map { shell in
+            items: (ghost?.shells ?? []).filter { shell in
+                switch target {
+                case .primary: !scriptPlayer.isShellMenuHidden(shell)
+                case let .called(runtime): !runtime.player.isShellMenuHidden(shell)
+                }
+            }.map { shell in
                 .action(
                     title: shell.name,
                     isSelected: shell.id == selected?.id,
@@ -6420,6 +6574,7 @@ private struct UtataneRootView: View {
         Task {
             guard await runtime.suspendToCache() else { return }
             calledGhosts.removeValue(forKey: runtime.ghost.id)
+            refreshFMO()
             cachedCalledGhosts[runtime.ghost.id] = runtime
             configureContextMenu()
         }
@@ -6430,6 +6585,7 @@ private struct UtataneRootView: View {
             guard await runtime.restoreFromCache() else { return }
             cachedCalledGhosts.removeValue(forKey: runtime.ghost.id)
             calledGhosts[runtime.ghost.id] = runtime
+            refreshFMO()
             configureContextMenu()
         }
     }
@@ -6463,6 +6619,7 @@ private struct UtataneRootView: View {
             changeScript: runtime.stopForGhostChange(to: ghost, raisesChangingEvent: raisesChangingEvent)
         )
         calledGhosts.removeValue(forKey: runtime.ghost.id)
+        refreshFMO()
         otherGhostTalkModes.removeValue(forKey: runtime.ghost.id)
         otherSurfaceChangeObservers.remove(runtime.ghost.id)
         siteMenuResources.removeValue(forKey: runtime.ghost.id)
@@ -6581,6 +6738,7 @@ private struct UtataneRootView: View {
                     excluding: ghost.id
                 )
             }
+            runtime.sharedListProperties = { sharedListProperties() }
             runtime.onExternalPropertyGet = { property in
                 await activeGhostExtensionProperty(property)
             }
@@ -6636,6 +6794,7 @@ private struct UtataneRootView: View {
                 windowLevelBehavior: networkSettings.windowLevelBehavior
             )
             calledGhosts[ghost.id] = runtime
+            refreshFMO()
             configureContextMenu()
             let startupScript = if let replacement {
                 try await runtime.startAfterGhostChange(
@@ -6693,6 +6852,7 @@ private struct UtataneRootView: View {
             }
         } catch {
             calledGhosts[ghost.id] = nil
+            refreshFMO()
             configureContextMenu()
             throw error
         }
@@ -6704,6 +6864,7 @@ private struct UtataneRootView: View {
         windowScope: Int = 0
     ) {
         guard let runtime = calledGhosts.removeValue(forKey: ghost.id) else { return }
+        refreshFMO()
         otherGhostTalkModes.removeValue(forKey: ghost.id)
         otherSurfaceChangeObservers.remove(ghost.id)
         configureContextMenu()
@@ -8042,7 +8203,7 @@ private struct UtataneRootView: View {
         }
         guard let target = sstpTarget(for: request) else {
             let explicitlyTargeted = request.value(for: "Ghost") != nil
-                || request.value(for: "ReceiverGhostName") != nil
+                || request.value(for: "ReceiverGhostName") != nil || request.value(for: "ReceiverGhostUUID") != nil
             return SSTPResponse(
                 statusCode: explicitlyTargeted ? 404 : 503,
                 reason: explicitlyTargeted ? "Not Found" : "Service Unavailable"
@@ -8128,6 +8289,9 @@ private struct UtataneRootView: View {
             })
             return result
         }()
+        if let uuid = request.value(for: "ReceiverGhostUUID") {
+            return targets.first { SSTPFMORecord.matches(identifier: uuid, directory: $0.ghost.rootDirectory) }
+        }
         guard let requestedName else {
             return targets.first { $0.ghost.allowsUnspecifiedSSTP }
         }
@@ -8171,7 +8335,10 @@ private struct UtataneRootView: View {
         for index in 0 ..< 254 where request.value(for: "Reference\(index)") != nil {
             references[index + 2] = request.value(for: "Reference\(index)")
         }
-        let script = try? await target.session.handle(event: .shiori(id: "OnCommunicate", references: references))
+        let conversation = Shiori2Compatibility.Conversation(age: max(0, Int(request.value(for: "Age") ?? "") ?? 0), surface: request.value(for: "Surface"), external: true)
+        let script = try? await ExternalSHIORIPersonalityEngine.LegacyContext.$conversation.withValue(conversation) {
+            try await target.session.handle(event: .shiori(id: "OnCommunicate", references: references))
+        }
         if let script {
             target.player.play(script, balloon: target.balloon, sstpMessage: sender)
             return SSTPResponse(script: script.rawValue)
@@ -8202,27 +8369,13 @@ private struct UtataneRootView: View {
         }
         let parsed = parseSSTPCommand(command, request: request)
         let target = sstpTarget(for: request)
+        if request.value(for: "ReceiverGhostUUID") != nil, target == nil {
+            return SSTPResponse(statusCode: 404, reason: "Not Found")
+        }
         let data: String?
         switch parsed.name.lowercased() {
         case "getfmo":
-            var targets: [(InstalledGhost, InstalledShell?, SakuraScriptPlayer)] = []
-            if let currentGhost, session != nil {
-                targets.append((currentGhost, selectedShell, scriptPlayer))
-            }
-            targets.append(contentsOf: calledGhosts.values.map { ($0.ghost, $0.shell, $0.player) })
-            data = SSTPFMORecord.serialize(targets.sorted { $0.0.rootDirectory.path < $1.0.rootDirectory.path }.map { ghost, shell, player in
-                SSTPFMORecord(
-                    ghostDirectory: ghost.rootDirectory,
-                    basewareDirectory: ContentRoot.contentDirectory,
-                    name: ghost.characterName(for: 0, shell: shell) ?? ghost.name,
-                    partnerName: ghost.characterName(for: 1, shell: shell) ?? "",
-                    fullName: ghost.name,
-                    surfaces: Dictionary(uniqueKeysWithValues: [0, 1].compactMap { scope in
-                        player.runtimePropertyValue(for: "currentghost.scope(\(scope)).surface.num")
-                            .flatMap(Int.init).map { (scope, $0) }
-                    })
-                )
-            })
+            data = refreshFMO()
         case "getname":
             guard let target else { return SSTPResponse(statusCode: 503, reason: "Service Unavailable") }
             data = [
@@ -8859,7 +9012,7 @@ private struct UtataneRootView: View {
             entries.append(ContentExplorerEntry(
                 kind: .ghost,
                 name: ghost.name,
-                detail: ghost.rootDirectory.lastPathComponent,
+                detail: [ghost.rootDirectory.lastPathComponent, ghost.legacyDiagnostic].compactMap(\.self).joined(separator: " / "),
                 sourceName: contentSourceName(for: ghost.rootDirectory, kind: .ghost, in: contentSources),
                 directory: ghost.rootDirectory,
                 readmeURL: ghostReadme(ghost)?.url,
@@ -9614,6 +9767,7 @@ private struct UtataneRootView: View {
         let vanishScript = await runtime.stopForVanish()
         guard !runtime.player.didCancelVanishPlayback else { return }
         calledGhosts[ghost.id] = nil
+        refreshFMO()
         do {
             try SafeContentTrash().moveToTrash(ghost.rootDirectory, directChildOf: removalContainer)
         } catch {
@@ -9660,6 +9814,7 @@ private struct UtataneRootView: View {
         speechHistoryWindowController.close()
         httpRequests.cancel(reportFailure: false)
         session = nil
+        refreshFMO()
         currentGhost = nil
         selectedShell = nil
         balloon = nil
@@ -9793,6 +9948,7 @@ private struct UtataneRootView: View {
                 )
             }
             calledGhosts.removeAll()
+            refreshFMO()
             cachedCalledGhosts.removeAll()
             _ = await closeCurrentGhost(reason: .closeAll(
                 reason: reason,
@@ -10011,6 +10167,7 @@ func linkEventReferences(_ label: String?, _ id: String?, _ arguments: [String])
 @MainActor
 private final class UtataneApplicationDelegate: NSObject, NSApplicationDelegate {
     let runtimeTasks = ApplicationRuntimeTasks()
+    var fmoPublisher: FMOPublisher?
     let runtimeWindow = RuntimeHostWindowLifetime()
     var onTerminationRequest: ((String, Int, Int) -> Void)?
     private var onOpenNar: (([URL]) -> Void)?
@@ -10055,6 +10212,7 @@ private final class UtataneApplicationDelegate: NSObject, NSApplicationDelegate 
 
     func applicationWillTerminate(_: Notification) {
         runtimeTasks.stop()
+        fmoPublisher?.stop()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

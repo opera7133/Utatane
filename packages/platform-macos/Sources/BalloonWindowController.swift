@@ -159,6 +159,7 @@ public final class BalloonWindowController {
     private var numberTextByScope: [Int: String] = [:]
     private var onlineModeScopes: Set<Int> = []
     private var sstpMessageByScope: [Int: String] = [:]
+    var legacyOffsets: [Int: NSPoint] = [:]
     private var offsetByScope: [Int: RuntimeOffset] = [:]
     private var placementOriginByScope: [Int: NSPoint] = [:]
     private var alignmentByScope: [Int: BalloonWindowAlignment] = [:]
@@ -236,6 +237,7 @@ public final class BalloonWindowController {
         onlineModeScopes.removeAll()
         sstpMessageByScope.removeAll()
         visitedAnchorIDs.removeAll()
+        legacyOffsets.removeAll()
         offsetByScope.removeAll()
         placementOriginByScope.removeAll()
         alignmentByScope.removeAll()
@@ -1015,6 +1017,9 @@ public final class BalloonWindowController {
     }
 
     func effectiveShellOffset(scope: Int, alignment: BalloonWindowAlignment) -> NSPoint {
+        if let point = legacyOffsets[scope] {
+            return NSPoint(x: alignment == .right ? -point.x : point.x, y: point.y)
+        }
         guard let offsets = shellPresentationSettings[scope]?.balloonOffsets else { return .zero }
         let x: Int?
         let y: Int?

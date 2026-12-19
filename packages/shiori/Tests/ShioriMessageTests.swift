@@ -110,3 +110,14 @@ func `reads legacy SHIORI 2 sentence as script`() throws {
         try ShioriMessageParser.parseRequest("GET SHIORI/3.0\r\nID OnBoot\r\n\r\n")
     }
 }
+
+@Test func `folded script remains one value`() throws {
+    let response = try ShioriMessageParser.parseResponse(
+        "SHIORI/3.0 200 OK\r\nValue: \\0前半\n    \\n時刻 10:00\r\n\t後半\\e\r\nReference0: one\r\nReference0: two\r\n\r\n"
+    )
+    #expect(response.value == "\\0前半\\n時刻 10:00後半\\e")
+    #expect(response.referenceValues == [0: "one"])
+    #expect(throws: ShioriParseError.invalidHeader("  text")) {
+        try ShioriMessageParser.parseRequest("GET SHIORI/3.0\r\nID: OnBoot\r\n  text\r\n\r\n")
+    }
+}

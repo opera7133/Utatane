@@ -49,6 +49,14 @@ final class CalledGhostRuntime {
     private var sntpCoordinator: SNTPEventCoordinator?
     private let httpRequests = HTTPRequestTracker()
     private var teachHistory: [String] = []
+    func finishLegacyTeach(retry: Bool) {
+        if retry {
+            _ = teachHistory.popLast()
+        } else {
+            teachHistory.removeAll()
+        }
+    }
+
     private var pendingHourTimeSignal = false
     private let periodicEventRunner = CoalescingTaskRunner()
     private let mouseEventCoordinator = MouseEventResponseCoordinator()
@@ -90,6 +98,7 @@ final class CalledGhostRuntime {
     var onOtherGhostTalkModeChange: ((SakuraScriptOtherGhostTalkMode) -> Void)?
     var onOtherSurfaceChangeNotificationsChange: ((Bool) -> Void)?
     var onTalkPlayback: ((SakuraScriptTalkPhase, SakuraScript, SakuraScriptPlaybackContext) -> Void)?
+    var sharedListProperties: (() -> [String: String])?
     var onExternalPropertyGet: ((String) async -> String?)?
     var onExternalPropertySet: ((String, String) async -> Bool)?
     var onEmptyRecycleBin: ((String) async -> [Int: String])?
@@ -218,6 +227,7 @@ final class CalledGhostRuntime {
                 (speechVoiceSettingsByScope[scope] ?? .init()).synthesisConfiguration
             } : nil
         )
+        player.configureShellMenu(ghost.shells, selected: selectedShell.id)
         player.configure(resourceBaseDirectory: ghost.rootDirectory.appending(
             path: "ghost/master",
             directoryHint: .isDirectory
@@ -909,6 +919,7 @@ final class CalledGhostRuntime {
         player.configure(defaultBalloonSurfaceIDs: Dictionary(uniqueKeysWithValues: ghost.characters.map {
             ($0.scope, $0.defaultBalloonSurfaceID)
         }))
+        player.currentMenuShell = newShell.id
         shell = newShell
         updateCharacterEnvironment(for: newShell)
         selectionStore.setShellDirectoryName(newShell.directory.lastPathComponent, for: ghost.id)
@@ -1143,6 +1154,7 @@ final class CalledGhostRuntime {
             if let value = await onExternalPropertyGet?(property) {
                 return value
             }
+            await propertySystem.replaceListSnapshot(sharedListProperties?() ?? [:])
             await propertySystem.register(values: MacOSPropertySnapshot.values(
                 geometryProvider: presentationGeometry
             ).merging(["currentghost.status": player.executionStatus]) { _, new in new })
@@ -1150,6 +1162,7 @@ final class CalledGhostRuntime {
         }
         player.onGetProperties = { [weak self] eventID, properties in
             guard let self else { return nil }
+            await propertySystem.replaceListSnapshot(sharedListProperties?() ?? [:])
             await propertySystem.register(values: MacOSPropertySnapshot.values(
                 geometryProvider: presentationGeometry
             ).merging(["currentghost.status": player.executionStatus]) { _, new in new })
@@ -1434,6 +1447,7 @@ final class CalledGhostRuntime {
         if let value = player.runtimePropertyValue(for: property) {
             return value
         }
+        await propertySystem.replaceListSnapshot(sharedListProperties?() ?? [:])
         await propertySystem.register(values: MacOSPropertySnapshot.values(geometryProvider: presentationGeometry))
         return try? await propertySystem.value(for: property)
     }
@@ -1559,6 +1573,7 @@ final class CalledGhostRuntime {
 
     private func handleHTTP(_ command: SakuraScriptHTTPRequest, lease: HTTPRequestTracker.Lease) async -> SakuraScript? {
         let masterDirectory = ghost.rootDirectory.appending(path: "ghost/master", directoryHint: .isDirectory)
+        var started: TimeInterval?
         let destination = SakuraScriptHTTPRequestBuilder.destination(command, masterDirectory: masterDirectory, invocationID: lease.id)
         do {
             let prepared = try SakuraScriptHTTPRequestBuilder.prepare(command, masterDirectory: masterDirectory,
@@ -1596,14 +1611,19 @@ final class CalledGhostRuntime {
             } else {
                 nil
             }
+            let start = ProcessInfo.processInfo.systemUptime
+            started = start
+            let keepErrorBody = !command.isFeed && !command.isCalendar && command.options.contains { $0.lowercased() == "--keep-error-body" }
             let transfer = try await HTTPTransferClient.perform(
                 request,
                 progress: progress,
                 streaming: streaming,
                 bodyFileURL: prepared.bodyFileURL,
-                outputFileURL: command.isFeed || command.isCalendar ? nil : destination
+                outputFileURL: command.isFeed || command.isCalendar ? nil : destination,
+                keepErrorBody: keepErrorBody
             )
             try Task.checkCancellation()
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
             let data = transfer.data
             let response = transfer.response
             let httpResponse = response as? HTTPURLResponse
@@ -1617,9 +1637,28 @@ final class CalledGhostRuntime {
                 _ = try? await eventDelivery.handle(event: event)
             }
             try Task.checkCancellation()
+            started = nil
+            if let event = HTTPTransferClient.infoEvent(command: command, elapsed: elapsed, response: httpResponse, redirects: transfer.redirects) {
+                _ = try? await eventDelivery.handle(event: event)
+            }
+            try Task.checkCancellation()
             let statusCode = httpResponse?.statusCode ?? 0
             let cookie = httpResponse?.value(forHTTPHeaderField: "Set-Cookie") ?? ""
             let headers = Self.httpResponseHeaders(httpResponse)
+            func httpResult() throws -> String {
+                let result: String
+                switch command.output {
+                case .file:
+                    guard let destination = transfer.fileURL else { throw CocoaError(.fileWriteUnknown) }
+                    result = destination.path
+                case let .memory(characterEncoding):
+                    result = Self.httpResponseText(data.prefix(128 * 1024), encoding: characterEncoding)
+                        .replacingOccurrences(of: "\r\n", with: "\u{1}")
+                        .replacingOccurrences(of: "\r", with: "\u{1}")
+                        .replacingOccurrences(of: "\n", with: "\u{1}")
+                }
+                return result
+            }
             if !(200 ..< 300).contains(statusCode) {
                 guard let eventID = command.eventID else { return nil }
                 let event = if command.isCalendar {
@@ -1639,10 +1678,11 @@ final class CalledGhostRuntime {
                         headers: headers
                     )
                 } else {
-                    SHIORIEventFactory.executeHTTPFailure(
+                    try SHIORIEventFactory.executeHTTPFailure(
                         eventID: eventID,
                         method: command.method,
                         url: command.url,
+                        result: keepErrorBody ? httpResult() : destination?.path ?? "",
                         reason: String(statusCode),
                         cookie: cookie,
                         headers: headers
@@ -1697,17 +1737,7 @@ final class CalledGhostRuntime {
                 }
             }
 
-            let result: String
-            switch command.output {
-            case .file:
-                guard let destination = transfer.fileURL else { throw CocoaError(.fileWriteUnknown) }
-                result = destination.path
-            case let .memory(characterEncoding):
-                result = Self.httpResponseText(data.prefix(128 * 1024), encoding: characterEncoding)
-                    .replacingOccurrences(of: "\r\n", with: "\u{1}")
-                    .replacingOccurrences(of: "\r", with: "\u{1}")
-                    .replacingOccurrences(of: "\n", with: "\u{1}")
-            }
+            let result = try httpResult()
             guard let eventID = command.eventID else { return nil }
             return try await eventDelivery.handle(event: SHIORIEventFactory.executeHTTPComplete(
                 eventID: eventID,
@@ -1720,6 +1750,9 @@ final class CalledGhostRuntime {
             ))
         } catch {
             guard lease.mayReportFailure else { return nil }
+            if let started, let event = HTTPTransferClient.infoEvent(command: command, elapsed: ProcessInfo.processInfo.systemUptime - started, response: nil) {
+                _ = try? await eventDelivery.handle(event: event)
+            }
             if (error as NSError).domain == NSURLErrorDomain,
                (error as NSError).code == NSURLErrorTimedOut
             {
@@ -2128,12 +2161,12 @@ final class CalledGhostRuntime {
 
     private func handleWebSocket(_ command: SakuraScriptWebSocketCommand) async {
         switch command {
-        case let .connect(url, eventID, headerLines, protocolName):
+        case let .connect(url, eventID, headerLines, protocolName, info):
             await webSocketManager.connect(
                 url: url,
                 eventID: eventID,
                 headers: Self.webSocketHeaders(headerLines),
-                protocolName: protocolName
+                protocolName: protocolName, info: info
             ) { [weak self] event in
                 await self?.handleWebSocketEvent(event)
             }

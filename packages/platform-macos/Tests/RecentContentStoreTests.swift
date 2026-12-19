@@ -65,3 +65,14 @@ func `recent content limit can change without recreating the store`() throws {
 
     #expect(store.items.map(\.identifier) == ["c", "b"])
 }
+
+@Test @MainActor func `property lists and device status`() {
+    let values = PropertyLists.values(recent: [.init(kind: .plugin, identifier: "id", name: "A")], plugins: [.init(id: "id", name: "A", path: "/A")], usage: [])
+    #expect(values["pluginlist.index(0).id"] == "id")
+    #expect(values["history.plugin(a).path"] == "/A")
+    #expect(values["history.ghost.count"] == "0")
+    let snapshot = MacOSPropertySnapshot.systemValues(battery: .init(percentage: 32, minutesRemaining: 90, powerSource: "offline", isCharging: false), network: .init(isOnline: true, addresses: ["192.0.2.1"], interfaceType: "wifi", isExpensive: false))
+    #expect(snapshot["system.network.type"] == "wifi")
+    #expect(snapshot["system.power.source"] == "battery")
+    #expect(snapshot["system.power.battery.lifetime"] == "5400")
+}

@@ -107,7 +107,7 @@ public struct ContentValidator: Sendable {
                 diagnostics: [diagnostic(
                     .error,
                     code: "ghost.load",
-                    message: error.localizedDescription,
+                    message: LegacyGhostInspection.message(root: root) ?? error.localizedDescription,
                     url: root,
                     root: root
                 )]
@@ -115,6 +115,9 @@ public struct ContentValidator: Sendable {
         }
 
         var diagnostics: [ContentDiagnostic] = []
+        if let message = ghost.legacyDiagnostic {
+            diagnostics.append(diagnostic(.warning, code: "ghost.legacy", message: message, url: root, root: root))
+        }
         let master = root.appending(path: "ghost/master", directoryHint: .isDirectory)
         let descriptor = ShioriCatalog.identify(
             masterDirectory: master,

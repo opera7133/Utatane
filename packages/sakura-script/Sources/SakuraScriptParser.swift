@@ -1540,7 +1540,7 @@ public struct SakuraScriptParser: Sendable {
                                 option.lowercased().hasPrefix("--param=") ? String(option.dropFirst(8)) : nil
                             } + (options.first?.hasPrefix("--") == false ? [options[0]] : []),
                             options: isCalendar ? options : options.filter {
-                                $0.lowercased().hasPrefix("--param-charset=") || $0.lowercased().hasPrefix("--param-input-file=")
+                                ["--info", "--http3", "--keep-error-body"].contains($0.lowercased()) || $0.lowercased().hasPrefix("--param-charset=") || $0.lowercased().hasPrefix("--param-input-file=")
                             },
                             headers: headers,
                             timeoutSeconds: Self.optionValue("timeout", in: options).flatMap(Double.init),
@@ -1635,11 +1635,11 @@ public struct SakuraScriptParser: Sendable {
                         let options = Array(arguments.dropFirst(3))
                         tokens.append(.webSocket(.connect(
                             url: arguments[2],
-                            eventID: Self.optionValue("event", in: options) ?? "",
+                            eventID: Self.optionValue("async", in: options) ?? Self.optionValue("event", in: options) ?? "",
                             headers: options.compactMap { option in
                                 option.lowercased().hasPrefix("--header=") ? String(option.dropFirst(9)) : nil
                             },
-                            protocolName: Self.optionValue("m_websocketProtocol", in: options)
+                            protocolName: Self.optionValue("m_websocketProtocol", in: options), info: options.contains { $0.lowercased() == "--info" }
                         )))
                     } else if arguments.count >= 4,
                               arguments[0].lowercased() == "send",

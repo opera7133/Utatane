@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "UtataneNativeSaori", targets: ["UtataneNativeSaori"]),
         .library(name: "UtatanePlatformMacOS", targets: ["UtatanePlatformMacOS"]),
         .executable(name: "utatane-mcp", targets: ["UtataneMCP"]),
+        .executable(name: "utatane-dump-surface", targets: ["UtataneDumpSurface"]),
         .executable(name: "utatane-validate", targets: ["UtataneValidate"])
     ],
     dependencies: [
@@ -108,6 +109,7 @@ let package = Package(
             ],
             path: "content-validator/Sources"
         ),
+        .executableTarget(name: "UtataneDumpSurface", dependencies: ["UtatanePlatformMacOS", "UtataneShell"], path: "dump-surface-cli/Sources"),
         .executableTarget(
             name: "UtataneValidate",
             dependencies: ["UtataneContentValidator"],
@@ -163,7 +165,8 @@ let package = Package(
                 "UtataneRuntime",
                 "UtataneSakuraScript",
                 "UtataneShiori",
-                "UtataneNetwork"
+                "UtataneNetwork",
+                "UtataneNativeSaori"
             ],
             path: "shiori/external/windows/Sources"
         ),
@@ -289,7 +292,7 @@ let package = Package(
         ),
         .testTarget(
             name: "UtataneWindowsShioriTests",
-            dependencies: ["UtataneWindowsShiori"],
+            dependencies: ["UtataneWindowsShiori", "UtataneCore", "UtataneNativeSaori", "UtataneModuleHost", "UtataneShiori"],
             path: "shiori/external/windows/Tests"
         ),
         .testTarget(
@@ -314,7 +317,7 @@ let package = Package(
         ),
         .testTarget(
             name: "UtataneModuleHostTests",
-            dependencies: ["UtataneModuleHost", "UtataneNativeSaori", "UtataneShiori"],
+            dependencies: ["UtataneModuleHost", "UtataneNativeSaori", "UtataneShiori", "UtataneNetwork"],
             path: "shiori/external/module/Tests"
         )
     ],

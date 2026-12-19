@@ -1,4 +1,5 @@
 import Foundation
+import UtataneCore
 import ZIPFoundation
 
 public struct ContentArchiveValidationLimits: Sendable {
@@ -209,7 +210,17 @@ public struct ContentArchiveValidator: Sendable {
             }
 
             let roots = ghostRoots(in: temporaryRoot, paths: prepared.map(\.path))
-            guard !roots.isEmpty else { throw ArchiveValidationError.noGhost }
+            if roots.isEmpty {
+                let prefixes = Set(prepared.compactMap { $0.path.split(separator: "/").first.map(String.init) })
+                let candidates = [temporaryRoot] + prefixes.sorted().prefix(16).map { temporaryRoot.appending(path: $0) }
+                for directory in candidates {
+                    try checkDeadline(startedAt)
+                    if let message = LegacyGhostInspection.message(root: directory) {
+                        return failureReport(archiveURL: archiveURL, error: .noGhost, detail: message)
+                    }
+                }
+                throw ArchiveValidationError.noGhost
+            }
             guard roots.count == 1 else { throw ArchiveValidationError.multipleGhosts }
             let report = validator.validate(ghostRoot: roots[0])
             return ContentValidationReport(
@@ -319,7 +330,7 @@ public struct ContentArchiveValidator: Sendable {
         }.sorted { $0.path < $1.path }
     }
 
-    private func failureReport(archiveURL: URL, error: ArchiveValidationError) -> ContentValidationReport {
+    private func failureReport(archiveURL: URL, error: ArchiveValidationError, detail: String? = nil) -> ContentValidationReport {
         ContentValidationReport(
             rootPath: archiveURL.path,
             ghostName: nil,
@@ -328,7 +339,7 @@ public struct ContentArchiveValidator: Sendable {
             diagnostics: [ContentDiagnostic(
                 severity: .error,
                 code: error.code,
-                message: error.message,
+                message: detail ?? error.message,
                 path: archiveURL.lastPathComponent
             )]
         )

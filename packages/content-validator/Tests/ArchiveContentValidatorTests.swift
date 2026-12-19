@@ -226,3 +226,18 @@ private func makeArchive(entries: [(String, Data, Entry.EntryType)]) throws -> U
     }
     return archiveURL
 }
+
+@Test func `legacy ghost archive diagnostic`() throws {
+    let url = try makeArchive(entries: [
+        ("old/skin/test.bmp", Data(), .file),
+        ("old/script.ddt", Data(), .file),
+        ("old/surface/surface0.bmp", Data(), .file)
+    ])
+    defer { try? FileManager.default.removeItem(at: url) }
+    let report = ContentArchiveValidator().validate(archiveURL: url)
+    let issue = try #require(report.diagnostics.first)
+    #expect(issue.code == "archive.no-ghost")
+    #expect(issue.message.contains("script.ddt"))
+    #expect(issue.message.contains("画像のみ"))
+    #expect(issue.message.contains("install.txt"))
+}

@@ -2,11 +2,45 @@ import Foundation
 import UtataneCore
 
 public extension SakuraScriptPlayer {
+    func configureShellMenu(_ shells: [InstalledShell], selected: URL) {
+        menuShells = shells
+        currentMenuShell = selected
+        hiddenShells = Set(shells.filter(\.isMenuHidden).map(\.id))
+        surfaceWindowController.cursorOverrides = [:]
+    }
+
+    func isShellMenuHidden(_ shell: InstalledShell) -> Bool {
+        hiddenShells.contains(shell.id)
+    }
+
+    private func menuShell(for key: String) -> InstalledShell? {
+        guard key.hasPrefix("currentghost.shelllist"), key.hasSuffix(".menu") else { return nil }
+        let selector = key.dropFirst("currentghost.shelllist".count).dropLast(5)
+        if selector == ".current" {
+            return menuShells.first { $0.id == currentMenuShell }
+        }
+        if selector.hasPrefix(".index("), selector.hasSuffix(")"), let i = Int(selector.dropFirst(7).dropLast()), menuShells.indices.contains(i) {
+            return menuShells[i]
+        }
+        guard selector.first == "(", selector.last == ")" else { return nil }
+        let name = selector.dropFirst().dropLast()
+        return menuShells.first { $0.name.lowercased() == name || $0.directory.path.lowercased() == name }
+    }
+
     func runtimePropertyValue(for property: String) -> String? {
         if let value = soundPropertyValue(for: property) {
             return value
         }
         let key = property.lowercased()
+        if let shell = menuShell(for: key) {
+            return isShellMenuHidden(shell) ? "hidden" : ""
+        }
+        if let cursor = Self.cursorRole(key) {
+            return surfaceWindowController.cursorOverrides[cursor] ?? ""
+        }
+        if key == "currentghost.seriko.zorder" {
+            return surfaceWindowController.zOrderGroups.map { $0.map(String.init).joined(separator: ",") }.joined(separator: ";")
+        }
         if key == "currentghost.status" {
             return executionStatus
         }
@@ -38,9 +72,39 @@ public extension SakuraScriptPlayer {
         }
     }
 
+    private static func cursorRole(_ key: String) -> String? {
+        switch key {
+        case "currentghost.mousecursor": "finger"
+        case "currentghost.mousecursor.arrow": "arrow"
+        case "currentghost.mousecursor.hand": "hand"
+        default: nil
+        }
+    }
+
     @discardableResult
     func setRuntimeProperty(_ value: String, for property: String) throws -> Bool {
         let key = property.lowercased()
+        if let shell = menuShell(for: key) {
+            guard value.isEmpty || value.lowercased() == "hidden" else { throw PropertySystemError.readOnlyProperty(property) }
+            if value.isEmpty {
+                hiddenShells.remove(shell.id)
+            } else {
+                hiddenShells.insert(shell.id)
+            }
+            return true
+        }
+        if let role = Self.cursorRole(key) {
+            guard value.isEmpty || ["system:arrow", "system:cross", "system:no", "system:hand", "system:grip", "system:finger", "system:text", "system:move", "system:help"].contains(value.lowercased()) else { throw PropertySystemError.readOnlyProperty(property) }
+            surfaceWindowController.cursorOverrides[role] = value.isEmpty ? nil : value
+            return true
+        }
+        if key == "currentghost.seriko.zorder" {
+            try surfaceWindowController.replaceSurfaceOrder(value)
+            return true
+        }
+        if try soundPlayer.setProperty(value, for: property) {
+            return true
+        }
         if key == "currentghost.seriko.sticky-window" {
             let groups = value.split(separator: ";").compactMap { group -> [Int]? in
                 let fields = group.split(separator: ",", omittingEmptySubsequences: false)

@@ -15,6 +15,9 @@ public enum SakuraScriptHTTPRequestBuilder {
     {
         guard let url = URL(string: command.url), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
+        if url.scheme?.lowercased() == "https", command.options.contains(where: { $0.lowercased() == "--http3" }) {
+            request.assumesHTTP3Capable = true
+        }
         request.httpMethod = command.method
         request.timeoutInterval = min(max(command.timeoutSeconds ?? 60, 0.1), 300)
         for header in command.headers {

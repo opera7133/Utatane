@@ -169,3 +169,15 @@ swift build --package-path packages -c release --product utatane-mcp
 ```
 
 利用できるツールは`get_active_ghost_list`・`get_expression_table`・`SakuraScript`に加え、`get_status`・`get_log`・`raise_event`・`reload`・`dump_surface`・`dump_balloon`です。`ghost_id`を省略すると現在のゴーストを対象にします。`raise_event`はイベント名とReference配列、`reload`はghost／shell／balloon／shiori／makotoを指定できます。画像の出力先は対象ゴースト配下に限り、相対パスは`ghost/master`を基準にします。状態取得やログ取得の引数はMCPクライアントが取得する各ツールのスキーマを参照してください。
+
+## macOS 13への移行見積もり
+
+2026年12月の静的調査では、アプリの project.yml、packages/Package.swift と配布モジュールの minimumOS は macOS 14 が基準です。条件を下げるには本体とモジュール双方の検証が必要です。
+
+| 調査対象 | 代替案と作業の目安 |
+| --- | --- |
+| ObservationとSwiftUI | @Observable・@Bindable を使う画面の状態管理、ContentUnavailableView の代替表示、onChange の新しい形式を個別確認。アプリ側で3〜6人日 |
+| 配布モジュール | Swift、C++、外部ランタイムの最低OS、依存ライブラリ、パッケージ検証の条件を確認。初回の試験ビルドで2〜4人日 |
+| 実機 | macOS 13での起動、権限、設定、シェル操作、音声、追加モジュールの回帰確認は別途。IntelとApple Silicon双方が必要 |
+
+Sources の上記4パターンには旧形式の onChange も含まれます。検索結果は候補であり、ビルドエラー数とは異なります。見積もりは移行可否を判断するための概算です。現在の配布要件はmacOS 14以降です。
