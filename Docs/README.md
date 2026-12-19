@@ -29,7 +29,6 @@ Web版の公開先は [Utataneドキュメント](https://dl.wmsci.com/utatane/d
 
 ## Utataneを使う
 
-- [公開NARの互換性調査](Support/Corpus.md)
 - [互換性の確認](Support/Compatibility.md): 導入前の検査、SHIORI・SAORIの確認、機能ごとの制約
 - [Utatane NAR検査](https://utatane-validate.wmsci.com/): NARをアップロードしてSHIORIと基本的な対応状況を確認
 - [ウィンドウモード](Guide/Window-Mode.md): 配信・画面収録向けの単一ウィンドウ表示、背景、スクリーンショット、発話履歴
