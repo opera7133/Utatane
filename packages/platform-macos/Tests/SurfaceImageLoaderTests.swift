@@ -643,6 +643,8 @@ func `legacy surface formats`(ext: String) throws {
     try data.write(to: root.appending(path: "surface0." + ext))
     let loader = ShellLoader()
     let asset = try loader.loadSurface(id: 0, from: root)
+    let part = try loader.loadAnimation(filename: "surface0." + ext, from: root)
+    #expect(try SurfaceImageLoader().importAnimation(at: part).image.size.width == 16)
     let image = try SurfaceImageLoader().load(asset)
     let pixelsData = try #require(image.tiffRepresentation)
     let pixels = try #require(NSBitmapImageRep(data: pixelsData))
@@ -659,4 +661,24 @@ func `legacy surface formats`(ext: String) throws {
     #expect(maskedPixels.colorAt(x: 15, y: 0)?.alphaComponent == 0)
     try png.write(to: root.appending(path: "surface0.png"))
     #expect(try loader.loadSurface(id: 0, from: root).imageURL.pathExtension == "png")
+}
+
+@Test(arguments: ["bmp", "jpeg"])
+@MainActor func `reject oversized surface before decoding`(ext: String) throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + ext)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 24, bitsPerPixel: 24))
+    var data = try #require(rep.representation(using: ext == "bmp" ? .bmp : .jpeg, properties: [:]))
+    if ext == "bmp" {
+        data.replaceSubrange(18 ..< 26, with: [1, 32, 0, 0, 0, 32, 0, 0])
+    } else {
+        let start = try #require(data.range(of: Data([0xFF, 0xC0]))).lowerBound
+        data.replaceSubrange(start + 5 ..< start + 9, with: [32, 0, 32, 1])
+    }
+    try data.write(to: url)
+    let loader = SurfaceImageLoader()
+    let asset = SurfaceAsset(id: 0, imageURL: url, alphaMaskURL: nil)
+    #expect(throws: SurfaceImageError.self) { try loader.load(asset) }
+    #expect(throws: SurfaceImageError.self) { try loader.load(asset, ignoresTransparency: true) }
+    #expect(throws: SurfaceImageError.self) { try loader.importAnimation(at: url) }
 }

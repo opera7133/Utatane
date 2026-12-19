@@ -83,7 +83,6 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
 
     private let legacy: LegacyContext
     private var mode: Shiori2Compatibility.Mode
-    private var probing: Task<Shiori2Compatibility.Mode, Never>?
     private let backend: Backend
     private let propertyReader: NativeShioriPropertyReader?
     private let adapter = GhostEventShioriAdapter()
@@ -127,28 +126,14 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             context.mouseButton = mouseEvent.button
         }
         let request = adapter.request(for: event, context: context)
-        if mode == .probe {
-            let task = probing ?? Task { [backend, propertyReader] in
-                let query = Shiori2Compatibility.versionRequest(charset: backend.charset)
-                let reply = try? await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
-                return Shiori2Compatibility.Mode(probe: reply)
-            }
-            probing = task
-            mode = await task.value
-            probing = nil
-        }
         if case let .legacy(minor) = mode {
-            let conversation = LegacyContext.conversation ?? .init()
-            let list = ["oncommunicate", "otherghostname"].contains(request.id?.lowercased() ?? "") ? await legacy.surfaces() : [:]
-            guard let query = Shiori2Compatibility.convert(request, minor: minor, surfaces: list, conversation: conversation) else { return .init(script: nil) }
-            let reply = try await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
-            guard let result = Shiori2Compatibility.Result(reply, for: query) else { throw ExternalModuleRuntimeError.requestFailed(reply.statusCode) }
-            if !result.offsets.isEmpty || result.destination != nil || result.teach != nil {
-                await legacy.receive(result)
-            }
-            return .init(script: result.value.flatMap { $0.isEmpty || $0 == #"\e"# ? nil : SakuraScript(rawValue: $0) }, references: reply.referenceValues)
+            return try await legacyResponse(request, minor: minor)
         }
         var response = try await ShioriMessageParser.parseResponse(backend.request(request.serialized(), propertyReader: propertyReader))
+        mode.observe(response)
+        if case let .legacy(minor) = mode, Shiori2Compatibility.shouldRetry(response) {
+            return try await legacyResponse(request, minor: minor)
+        }
         if Shiori2Compatibility.shouldRetry(response),
            let legacyRequest = Shiori2Compatibility.eventRequest(from: request)
         {
@@ -165,6 +150,18 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             script: script, references: response.referenceValues,
             notificationScript: response.notificationScriptValue.map(SakuraScript.init(rawValue:))
         )
+    }
+
+    private func legacyResponse(_ request: ShioriRequest, minor: Int) async throws -> PersonalityResponse {
+        let conversation = LegacyContext.conversation ?? .init()
+        let list = ["oncommunicate", "otherghostname"].contains(request.id?.lowercased() ?? "") ? await legacy.surfaces() : [:]
+        guard let query = Shiori2Compatibility.convert(request, minor: minor, surfaces: list, conversation: conversation) else { return .init(script: nil) }
+        let reply = try await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
+        guard let result = Shiori2Compatibility.Result(reply, for: query) else { throw ExternalModuleRuntimeError.requestFailed(reply.statusCode) }
+        if !result.offsets.isEmpty || result.destination != nil || result.teach != nil {
+            await legacy.receive(result)
+        }
+        return .init(script: result.value.flatMap { $0.isEmpty || $0 == #"\e"# ? nil : SakuraScript(rawValue: $0) }, references: reply.referenceValues)
     }
 }
 

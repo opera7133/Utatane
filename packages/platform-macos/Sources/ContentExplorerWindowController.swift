@@ -207,7 +207,12 @@ final class ContentExplorerModel {
         {
             selectedKind = availableKind
         }
-        selection.formIntersection(Set(entries.map(\.id)))
+        let validIDs = Set(entries.map(\.id))
+        selection.formIntersection(validIDs)
+        if !favorites.isSubset(of: validIDs) {
+            favorites.formIntersection(validIDs)
+            defaults.set(favorites.sorted(), forKey: Self.favoritesKey)
+        }
         checkedIDs.formIntersection(Set(entries.filter(\.hasBatchAction).map(\.id)))
         if selectedEntries.isEmpty {
             selection = Set(filteredEntries.first.map { [$0.id] } ?? [])

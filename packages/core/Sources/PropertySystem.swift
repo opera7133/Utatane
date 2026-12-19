@@ -69,6 +69,8 @@ public actor PropertySystem {
         values[key] = value
     }
 
+    /// Replaces all registered values, including writable ones. Callers supply the complete snapshot.
+    /// Writable permissions and built-in providers remain unchanged.
     public func replaceSnapshot(_ newValues: [String: String]) {
         values = Self.normalized(newValues)
     }

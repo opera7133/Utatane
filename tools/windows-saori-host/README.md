@@ -2,14 +2,18 @@
 
 Wine なしで、明示的に許可した x86・x64 Windows DLL を別プロセスで実行する。CPU 命令には Unicorn、PE の解析には pefile を使う。DLL 名やゴースト名による登録は不要。DLL が要求する Windows API と、栞から SAORI を呼び出す経路によって対応範囲が変わる。
 
+ヘルパーは利用者の権限で動作し、OSのサンドボックスによる隔離はありません。仮想ファイルなどの制限はエミュレーション内に限られるため、出所と内容を信頼できるDLLだけを許可してください。
+
+許可リストのJSONは、ゴーストの配布物や同期フォルダの外にある、利用者本人だけが書き込める場所に保管してください。
+
 ## ローカルセットアップ
 
-アプリにはヘルパーの Python ソースが入る。Python 3.10 以降で仮想環境を作り、固定した依存を入れる。
+アプリにはヘルパーの Python ソースが入る。Python 3.10 以降で仮想環境を作り、固定した依存を入れる。UnicornにはApple Silicon用とIntel用の2つのwheelのSHA-256を指定し、pefileには共通のwheelのSHA-256を指定している。
 
 ```sh
-python3 -m venv /tmp/utatane-windows-dll-env
-/tmp/utatane-windows-dll-env/bin/python -m pip install \
-  --only-binary=:all: -r tools/windows-saori-host/requirements.txt
+python3 -m venv "$HOME/.venvs/utatane-windows-dll"
+"$HOME/.venvs/utatane-windows-dll"/bin/python -m pip install \
+  --require-hashes --only-binary=:all: -r tools/windows-saori-host/requirements.txt
 ```
 
 信頼する DLL の実パス（シンボリックリンク解決後の絶対パス）と小文字の SHA-256 を、配布物と分けた JSON に登録する。値は `shasum -a 256 /path/to/module.dll` で確認できる。栞と SAORI 用に別々のファイルを使い、試す側だけ指定できる。
@@ -21,7 +25,7 @@ python3 -m venv /tmp/utatane-windows-dll-env
 ```
 
 ```sh
-UTATANE_WINDOWS_DLL_PYTHON=/tmp/utatane-windows-dll-env/bin/python \
+UTATANE_WINDOWS_DLL_PYTHON="$HOME/.venvs/utatane-windows-dll"/bin/python \
 UTATANE_WINDOWS_SHIORI_APPROVALS=/path/to/shiori.json \
 UTATANE_WINDOWS_SAORI_APPROVALS=/path/to/saori.json \
   /path/to/Utatane.app/Contents/MacOS/Utatane

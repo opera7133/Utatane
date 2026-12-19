@@ -22,7 +22,9 @@ public struct HTTPTransferResult: @unchecked Sendable {
 public enum HTTPTransferClient {
     public static func infoEvent(command: SakuraScriptHTTPRequest, elapsed: TimeInterval, response: HTTPURLResponse?, redirects: [URL] = []) -> GhostEvent? {
         guard command.options.contains(where: { $0.lowercased() == "--info" }) else { return nil }
-        var refs = [0: command.eventID ?? "", 1: command.url]
+        let cleanURL = String(command.url.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        let original = URL(string: cleanURL)
+        var refs = [0: command.eventID ?? "", 1: sanitized(original) ?? ""]
         func add(_ key: String, _ value: String?) {
             guard let value else { return }
             let clean = value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
@@ -42,7 +44,7 @@ public enum HTTPTransferClient {
                 add("redirect_url_\(i + 1)", sanitized(url))
             }
         }
-        add("url_effective", sanitized(redirects.last ?? URL(string: command.url)))
+        add("url_effective", sanitized(redirects.last ?? original))
         add("time_total", String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), elapsed))
         let id = command.isFeed ? "OnExecuteRSS_Info" : command.isCalendar ? "OnExecuteICal_Info" : "OnExecuteHTTPInfo"
         return .notification(id: id, references: refs)

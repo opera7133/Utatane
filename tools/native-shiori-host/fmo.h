@@ -18,6 +18,10 @@ static int publish_fmo(const char *scope) {
         snprintf(lock, sizeof lock, "%s%s.lock", directory, memory) >= (int)sizeof lock) return 1;
     int owner = open(lock, O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
     if (owner < 0 || flock(owner, LOCK_EX | LOCK_NB)) return 1;
+    uint8_t header[4], data[FMO_SIZE - 4];
+    int32_t size = -1;
+    int retry = 0;
+reopen:
     // Only the exclusive owner may recover resources from an interrupted publisher.
     shm_unlink(memory);
     sem_unlink(mutex);
@@ -32,18 +36,29 @@ static int publish_fmo(const char *scope) {
     put32(map, FMO_SIZE);
     sem = sem_open(mutex, O_CREAT | O_EXCL, 0600, 1);
     if (sem == SEM_FAILED) goto finish;
-    uint8_t header[4], data[FMO_SIZE - 4];
-    while (transfer(STDIN_FILENO, header, 4, 0)) {
-        int32_t size = get32(header);
-        if (size < 0 || size >= (int32_t)sizeof data || !transfer(STDIN_FILENO, data, size, 0)) goto finish;
+    while (size >= 0 || transfer(STDIN_FILENO, header, 4, 0)) {
+        if (size < 0) {
+            size = get32(header);
+            if (size < 0 || size >= (int32_t)sizeof data || !transfer(STDIN_FILENO, data, size, 0)) goto finish;
+        }
         // A client can exit while holding a POSIX semaphore. Bound the wait.
         for (int i = 0; sem_trywait(sem); ++i) {
-            if (i >= 100 || (errno != EAGAIN && errno != EINTR)) goto finish;
+            if (errno != EAGAIN && errno != EINTR) goto finish;
+            if (i >= 100) {
+                // A dead reader cannot post. Retire both objects together while
+                // retaining the owner lock and replay this frame exactly once.
+                if (retry) goto finish;
+                retry = 1;
+                result = 2;
+                goto finish;
+            }
             usleep(1000);
         }
         memcpy(map + 4, data, size);
         memset(map + 4 + size, 0, sizeof data - size);
         if (sem_post(sem)) goto finish;
+        size = -1;
+        retry = 0;
     }
     result = 0;
 finish:
@@ -58,6 +73,7 @@ finish:
     }
     if (map != MAP_FAILED) munmap(map, FMO_SIZE);
     close(fd);
+    if (result == 2) goto reopen;
     close(owner);
     return result;
 }

@@ -54,7 +54,8 @@ public final class RishuSession: @unchecked Sendable {
             lines.append("Perl実行ファイルを確認できません。UTATANE_RISHU_PERL_EXECUTABLE に実行可能なPerlの絶対パスを指定して再起動してください。")
         }
         if let script = remoteScriptURL(in: directory), (try? script.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, FileManager.default.isReadableFile(atPath: script.path) {
-            lines.append(script.lastPathComponent + " 読み取り可")
+            let empty = (try? script.resourceValues(forKeys: [.fileSizeKey]).fileSize) == 0
+            lines.append(script.lastPathComponent + (empty ? " が空です。配布元のスクリプトを確認してください。" : " 読み取り可"))
         } else {
             lines.append("ghost/master/rishu_remote.pl が不足、または読み取り不可です。配布元の構成を確認してください。")
         }

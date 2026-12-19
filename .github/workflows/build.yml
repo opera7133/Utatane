@@ -49,6 +49,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Test virtual DLL state and shared memory publisher
+        run: |
+          python3 -I -S tools/windows-saori-host/test_virtual_state.py
+          python3 -I -S Scripts/test-fmo.py
+
+      - name: Test compatibility report
+        run: python3 Scripts/test-compatibility-corpus.py
+
       - name: Test release note generation
         run: python3 Scripts/test-release-notes.py
 

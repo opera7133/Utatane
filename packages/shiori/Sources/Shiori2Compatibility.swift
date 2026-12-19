@@ -28,10 +28,10 @@ public enum Shiori2Compatibility {
 
 public extension Shiori2Compatibility {
     enum Mode: Equatable, Sendable {
-        case probe, modern, legacy(Int)
+        case automatic, modern, legacy(Int)
 
         public init(declaration: String?) {
-            guard let declaration, !declaration.isEmpty else { self = .probe; return }
+            guard let declaration, !declaration.isEmpty else { self = .automatic; return }
             let version = declaration.uppercased().replacingOccurrences(of: "SHIORI/", with: "").trimmingCharacters(in: .whitespaces)
             if version.hasPrefix("2."), let minor = Int(version.dropFirst(2)), (0 ... 6).contains(minor) {
                 self = .legacy(minor)
@@ -40,9 +40,11 @@ public extension Shiori2Compatibility {
             }
         }
 
-        public init(probe: ShioriResponse?) {
-            guard let probe, probe.statusCode == 200, probe.version.uppercased().hasPrefix("SHIORI/2.") else { self = .modern; return }
-            self.init(declaration: probe.version)
+        /// Send the real request first. Probing can consume a dictionary event or close a 3.x host.
+        public mutating func observe(_ response: ShioriResponse) {
+            guard self == .automatic, Shiori2Compatibility.shouldRetry(response),
+                  case let .legacy(minor) = Mode(declaration: response.version) else { return }
+            self = .legacy(minor)
         }
     }
 

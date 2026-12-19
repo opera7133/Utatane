@@ -94,3 +94,11 @@ private func httpCommand(_ parameters: [String] = [], type: String? = nil, optio
     #expect(!refs.values.contains(where: { $0.contains("password") || $0.contains("private") }))
     #expect(HTTPTransferClient.infoEvent(command: httpCommand(), elapsed: 1, response: nil) == nil)
 }
+
+@Test func `info URL removes credentials and delimiters`() {
+    let command = SakuraScriptHTTPRequest(method: "GET", url: "https://alice:private@example.org/a\u{1}b\r\n", eventID: "OnFetch", waitsForCompletion: false, parameters: [], options: ["--info"], headers: [], output: .memory(characterEncoding: nil))
+    guard case let .notification(_, refs) = HTTPTransferClient.infoEvent(command: command, elapsed: 0, response: nil) else { Issue.record("missing info"); return }
+    #expect(refs[1] == "https://example.org/ab")
+    #expect(refs.values.contains("url_effective\u{1}https://example.org/ab"))
+    #expect(!refs.values.contains { $0.contains("private") || $0.contains("alice") })
+}

@@ -26,9 +26,9 @@ extension InternalCryptoOperation {
     private func der(_ key: String) throws -> Data {
         var value = key
         if key.hasPrefix("-----BEGIN ") {
-            let fields = key.components(separatedBy: "-----")
+            let fields = key.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "-----")
             guard fields.count == 5, fields[4].isEmpty, fields[3] == "END " + fields[1].dropFirst(6) else { throw badKey }
-            value = fields[2].replacingOccurrences(of: " ", with: "")
+            value = fields[2].filter { !$0.isWhitespace }
         }
         guard value.utf8.count <= 16384, let data = Data(base64Encoded: value) else { throw badKey }
         return data

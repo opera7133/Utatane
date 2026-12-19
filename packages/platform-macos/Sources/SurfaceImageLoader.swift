@@ -10,21 +10,39 @@ struct SurfaceImageLoader {
     /// ordinary PNG shells should not initialize a GPU rendering context per scope.
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
+    /// Inspect metadata before AppKit creates any bitmap or walks the transparency key.
+    private func checkedImageData(_ url: URL) throws -> Data {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let source = CGImageSourceCreateWithData(data as CFData, options),
+              CGImageSourceGetCount(source) > 0 else { throw SurfaceImageError.invalidImage(url) }
+        var remaining = 8192 * 8192
+        for index in 0 ..< CGImageSourceGetCount(source) {
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? Int, width > 0,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0,
+                  width <= remaining / height else { throw SurfaceImageError.invalidImage(url) }
+            remaining -= width * height
+        }
+        return data
+    }
+
     func load(
         _ surface: SurfaceAsset,
         usesSelfAlpha: Bool = false,
         usesFullSelfAlpha: Bool = false,
         ignoresTransparency: Bool = false
     ) throws -> NSImage {
+        let data = try checkedImageData(surface.imageURL)
         if ignoresTransparency {
-            guard let source = NSImage(contentsOf: surface.imageURL) else {
+            guard let source = NSImage(data: data) else {
                 throw SurfaceImageError.invalidImage(surface.imageURL)
             }
             return try applyingOpaqueAlpha(to: source, sourceURL: surface.imageURL)
         }
         guard let alphaMaskURL = surface.alphaMaskURL else {
             if usesSelfAlpha,
-               let source = NSImage(contentsOf: surface.imageURL),
+               let source = NSImage(data: data),
                let representation = bestBitmapRepresentation(in: source)
             {
                 if representation.hasAlpha {
@@ -38,10 +56,10 @@ struct SurfaceImageLoader {
                     return try applyingOpaqueAlpha(to: source, sourceURL: surface.imageURL)
                 }
             }
-            return try loadUsingTopLeftTransparency(surface.imageURL)
+            return try loadUsingTopLeftTransparency(surface.imageURL, data: data)
         }
-        guard let source = NSImage(contentsOf: surface.imageURL),
-              let mask = NSImage(contentsOf: alphaMaskURL)
+        guard let source = NSImage(data: data),
+              let mask = try NSImage(data: checkedImageData(alphaMaskURL))
         else {
             throw SurfaceImageError.invalidImage(alphaMaskURL)
         }
@@ -98,7 +116,7 @@ struct SurfaceImageLoader {
     }
 
     func importAnimation(at url: URL) throws -> (image: NSImage, durationMilliseconds: Int) {
-        guard let source = NSImage(contentsOf: url) else {
+        guard let source = try NSImage(data: checkedImageData(url)) else {
             throw SurfaceImageError.invalidImage(url)
         }
         guard let animation = imageAnimation(from: source) else {
@@ -439,14 +457,16 @@ struct SurfaceImageLoader {
     }
 
     func loadUsingTopLeftTransparency(_ url: URL) throws -> NSImage {
-        if let data = try? Data(contentsOf: url),
-           let rep = NSBitmapImageRep.imageReps(with: data).compactMap({ $0 as? NSBitmapImageRep }).first
-        {
+        try loadUsingTopLeftTransparency(url, data: checkedImageData(url))
+    }
+
+    private func loadUsingTopLeftTransparency(_ url: URL, data: Data) throws -> NSImage {
+        if let rep = NSBitmapImageRep.imageReps(with: data).compactMap({ $0 as? NSBitmapImageRep }).first {
             let image = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
             image.addRepresentation(rep)
             return try applyingTopLeftTransparency(to: image, sourceURL: url)
         }
-        guard let source = NSImage(contentsOf: url) else {
+        guard let source = NSImage(data: data) else {
             throw SurfaceImageError.invalidImage(url)
         }
         return try applyingTopLeftTransparency(to: source, sourceURL: url)

@@ -28,6 +28,8 @@ struct RishuTests {
         #expect(missing.contains("UTATANE_RISHU_PERL_EXECUTABLE"))
         #expect(missing.contains("rishu_remote.pl"))
         try Data().write(to: directory.appending(path: "RISHU_REMOTE.PL"))
+        #expect(RishuSession.diagnostic(directory: directory, environment: [:]).contains("空です"))
+        try Data("1;".utf8).write(to: directory.appending(path: "RISHU_REMOTE.PL"))
         #expect(RishuSession.diagnostic(directory: directory, environment: [:]).contains("読み取り可"))
         #expect(RishuPersonalityEngine.supports(masterDirectoryURL: directory, shioriFilename: "RISHU_PROXY.DLL"))
         #expect(!RishuPersonalityEngine.supports(masterDirectoryURL: directory, shioriFilename: "rishu.dll"))

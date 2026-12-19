@@ -79,6 +79,24 @@ func `legacy ghost export inspection`() throws {
         }
         try pe.write(to: dll)
     }
+    for method in ["getword", "getdms", "response", "impression", "setupnametable"] {
+        try write([method])
+        #expect(LegacyGhostInspection.message(root: root)?.contains(method) == true)
+    }
+    let master = root.appending(path: "ghost/master")
+    try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: root.appending(path: "skin"), withIntermediateDirectories: true)
+    try Data().write(to: master.appending(path: "descript.txt"))
+    try Data().write(to: root.appending(path: "script.txt"))
+    try write(["response"])
+    #expect(LegacyGhostInspection.message(root: root) == nil)
+    try write(["request", "getword"])
+    #expect(LegacyGhostInspection.message(root: root) == nil)
+    try write(["impression", "setupnametable"])
+    #expect(LegacyGhostInspection.message(root: root)?.contains("install.txt") == false)
+    #expect(LegacyGhostInspection.message(root: root, isArchive: true)?.contains("install.txt") == true)
+    try Data().write(to: root.appending(path: "install.txt"))
+    #expect(LegacyGhostInspection.message(root: root, isArchive: true)?.contains("install.txt") == false)
     try write(["getversion", "getresponse"])
     #expect(LegacyGhostInspection.message(root: root)?.contains("getresponse") == true)
     try write(["getversion", "getresponse", "_request@8"])

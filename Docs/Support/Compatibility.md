@@ -76,4 +76,6 @@ swift run --package-path packages utatane-dump-surface "/path/to/shell/master" "
 
 [UKADOCの互換SAORI](https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/compat.md)では、個別の引数は各作者の仕様に委ねられています。mciaudio は load・play・loop・stop に絞り、既存の mciaudior の再生処理を使う試験版をModules側に追加しました。原版との再生状態の差は未検証です。
 
+[mciaudio 0.1.0-r1](https://github.com/opera7133/utatane-modules/blob/fc51ac4f15f95cd7fbb2e6b47a9ac71f3b86aac1/catalog/modules/mciaudio.json) は開発版の定義です。2026年12月19日に確認した[安定版カタログ](https://dl.wmsci.com/utatane/modules/index.json)には mciaudior のみ掲載されています。Utataneが mciaudio を検出しても、カタログからの導入は掲載後に利用できます。
+
 houchi はロード時の効果、string は変換・正規表現の引数と戻り値、cpuusage は計測間隔・単位、hanayu は統計の取得方法・グラフの描画と表示許可が未確認です。この4件は作者の資料や配布版の使用例を確認してから判断します。

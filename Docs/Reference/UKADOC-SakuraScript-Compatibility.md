@@ -200,7 +200,7 @@ SSP 2.9.45の `\\![gamepad,keyassign,キー名,割り当て先]`、`\\![gamepad,
 | コマンド群 | 状況 | 備考 |
 | --- | --- | --- |
 | `\![set,property,...]` | 🟡 | scope別surface.num・animation.num・seriko.defaultsurfaceとseriko.sticky-windowを表示へ反映。sticky-windowはグループを置換し、不正・重複グループを無視。シェル変更メニュー・標準カーソル・音声と数値指定の重なり順も一部反映。下表参照 |
-| `\![get,property,...]` | 🟡 | 複数プロパティを指定イベントのReferenceへ通知。プラグイン由来のスクリプトは発信元プラグインへ完了を返す。`currentghost.balloon.scope(N).validwidth`／`validheight`も取得できる。日時、OS／locale／timezone／uptime、CPU／メモリ使用率（`system.cpu.load`／`system.memory.load`）、空き物理メモリ（`system.memory.phya`、アクティブ・固定・圧縮メモリを差し引いた概算、MB）、ディスク、カーソル、モニター、テーマ、baseware、currentghost.status、scope座標・surface・実行中animation・既定surface・balloon、activeghostlist、ghost／shell／balloon／headline／plugin一覧に対応。`currentghost.sound.count`で保持中の音声の数を、index(N)／要素名指定でname・path・id・position・duration・playing・pause・loop・preload・error・metaを取得できる。サウンドのsetterは未対応。UKADOC全プロパティとの照合は継続中 |
+| `\![get,property,...]` | 🟡 | 複数プロパティを指定イベントのReferenceへ通知。プラグイン由来のスクリプトは発信元プラグインへ完了を返す。`currentghost.balloon.scope(N).validwidth`／`validheight`も取得できる。日時、OS／locale／timezone／uptime、CPU／メモリ使用率（`system.cpu.load`／`system.memory.load`）、空き物理メモリ（`system.memory.phya`、アクティブ・固定・圧縮メモリを差し引いた概算、MB）、ディスク、カーソル、モニター、テーマ、baseware、currentghost.status、scope座標・surface・実行中animation・既定surface・balloon、activeghostlist、ghost／shell／balloon／headline／plugin一覧に対応。`currentghost.sound.count`で保持中の音声の数を、index(N)／要素名指定でname・path・id・position・duration・playing・pause・loop・preload・error・metaを取得できる。playing・pause・position の書き込みは下記の確認手順を参照。UKADOC全プロパティとの照合は継続中 |
 | `%property[...]` | 🟡 | `get,property`と共通の値を再生中に展開。未登録値の拡充と、変動するAppKit値の取得時更新は継続中 |
 
 ### HTTP、WebSocket、アーカイブなど
@@ -305,13 +305,13 @@ SakuraScript以外の仕様について、対応を進める領域をまとめ�
 | `currentghost.shelllist.index(N).menu` | hidden または空 | hidden でシェル変更メニューから除外。空で再表示。current・名前でも指定可 |
 | `currentghost.mousecursor`、末尾に `.arrow`、`.hand` | 現在の上書き値 | system:arrow、cross、no、hand、grip、finger、text、move、help（各値に system: を付ける）。空で解除。バルーン・独自ファイルは対象外 |
 | `currentghost.seriko.zorder` | 設定したグループ | 数値のスコープ指定に限定 |
-| `currentghost.sound.index(N)` 以下 | 読み込み済み音声の状態 | playing と pause は 0/1、position はシーク指定。非同期で反映 |
+| `currentghost.sound.index(N)` 以下 | 読み込み済み音声の状態 | playing と pause は 0/1、position は整数ミリ秒または 分:秒・時:分:秒（秒の小数部はミリ秒まで）。先頭に @ を付けると相対位置。非同期で反映 |
 | `history.ghost`、balloon、headline、plugin | count、index(N) や名前から name・path・index | 読取専用。最近使った項目から作成 |
 | `rateofuselist.index(N)`、`rateofuselist(名前)` | name・sakuraname・keroname、boottime・bootminute・percent と weekly・monthly 付きの各値 | 読取専用。使用時間順で先頭は0、累計・7日・30日を集計。最大約10秒のキャッシュあり |
 | `pluginlist` | count、index(N) や名前から id・name・path・index | 読取専用。プラグイン独自値の取得は未対応 |
 | `system.year`、month、day、dayofweek 等 | システム日時 | 読取専用。独立した calendar 名前空間は参照資料で未確認 |
 | `system.power` | source、battery.percent・flag・lifetime | 読取専用。残り時間は秒、不明時は -1 |
-| `system.network` | status・type・ipaddress・cost | 読取専用。接続監視の最新値を使用。従量料金の区分は取得できる範囲で推定 |
+| `system.network` | status・type・ipaddress・cost | 読取専用。ipaddress は先頭のローカルIP、全件は OnNetworkStatusChange の Reference1。cost は同イベントの Reference5 と同じ推定値で、高コスト回線は fixed、それ以外は unrestricted。実際の料金プランは不明 |
 
 手動確認には複数シェルを持つテスト用ゴーストを使います。次の命令を1行ずつ実行し、シェル変更メニューを開き直して項目の消失と復帰を確認します。次に当たり判定の上でポインタを動かして十字と元の形の切り替えを確認します。
 

@@ -167,6 +167,7 @@ func `converted line breaks cannot escape a SAORI result header`(_ hex: String) 
         #expect(result.contains("Result: " + expected + "\r\n"))
     }
     try check(["TOTP", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "--time=59", "--digits=8"], "94287082")
+    #expect(try internalResponse("internal_crypto", ["DeriveKey", "pbkdf2", "", "salt", "20", "--iterations=1"]).contains("invalid parameter"))
     try check(["DeriveKey", "pbkdf2", "password", "salt", "20", "--digest=sha1", "--iterations=4096"], "4b007901b765489abead49d926f721d065a429c1")
     try check(["DeriveKey", "hkdf", String(repeating: "0b", count: 22), "000102030405060708090a0b0c", "42", "--password-in=hex", "--salt-in=hex", "--info=f0f1f2f3f4f5f6f7f8f9", "--info-in=hex"], "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
     let key = String(repeating: "00", count: 16)
@@ -204,6 +205,17 @@ func `internal signing round trip`(alg: String) throws {
     let pair = try internalResponse("internal_crypto", ["GenerateKeyPair", alg]).components(separatedBy: "\r\n")
     let secret = try String(#require(pair.first { $0.hasPrefix("Value0: ") }).dropFirst(8))
     let publicKey = try String(#require(pair.first { $0.hasPrefix("Value1: ") }).dropFirst(8))
+    func pem(_ base64: String, _ kind: String) -> String {
+        let lines = stride(from: 0, to: base64.count, by: 64).map { String(base64.dropFirst($0).prefix(64)) }
+        return (["-----BEGIN \(kind) KEY-----"] + lines + ["-----END \(kind) KEY-----", ""]).joined(separator: "\r\n")
+    }
+    // Test multiline PEM below the line-oriented SAORI wire boundary.
+    let signing = InternalCryptoOperation(args: [alg, pem(secret, "PRIVATE"), "message"], options: [:], charset: "UTF-8", now: Date())
+    let signed = try signing.run(module: "internal_crypto", function: "Sign").0
+    let checking = InternalCryptoOperation(args: [alg, pem(publicKey, "PUBLIC"), "message", signed], options: [:], charset: "UTF-8", now: Date())
+    #expect(try checking.run(module: "internal_crypto", function: "Verify").0 == "1")
+    let singleLine = pem(publicKey, "PUBLIC").replacingOccurrences(of: "\r\n", with: " ")
+    #expect(try field("Result", ["Verify", alg, singleLine, "message", signed]) == "1")
     let signature = try field("Result", ["Sign", alg, secret, "message"])
     #expect(try field("Result", ["Verify", alg, secret, "message", signature]) == "1")
     #expect(try field("Result", ["Verify", alg, publicKey, "message", signature]) == "1")

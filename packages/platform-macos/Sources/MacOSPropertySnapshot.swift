@@ -19,8 +19,8 @@ public enum MacOSPropertySnapshot {
         if let network {
             values["system.network.status"] = network.references[0]
             values["system.network.type"] = network.references[2]
-            values["system.network.ipaddress"] = network.references[1]
-            values["system.network.cost"] = network.isExpensive ? "unknown" : "unrestricted"
+            values["system.network.ipaddress"] = network.addresses.first(where: { !$0.isEmpty && $0.rangeOfCharacter(from: .controlCharacters) == nil }) ?? ""
+            values["system.network.cost"] = network.references[5]
         }
         return values
     }

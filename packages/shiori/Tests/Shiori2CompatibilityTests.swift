@@ -14,11 +14,9 @@ private func converted(_ id: String, _ refs: [String] = [], minor: Int = 6) thro
 
 @Test func `legacy version and resources`() throws {
     #expect(Legacy.versionRequest(charset: "Shift_JIS").serialized().hasPrefix("GET Version SHIORI/2.0\r\n"))
-    #expect(Legacy.Mode(declaration: nil) == .probe)
+    #expect(Legacy.Mode(declaration: nil) == .automatic)
     #expect(Legacy.Mode(declaration: "SHIORI/2.3") == .legacy(3))
     #expect(Legacy.Mode(declaration: "3.0") == .modern)
-    #expect(Legacy.Mode(probe: nil) == .modern)
-    #expect(try Legacy.Mode(probe: ShioriMessageParser.parseResponse("SHIORI/2.5 200 OK\r\n\r\n")) == .legacy(5))
     #expect(try converted("word", ["\\ms"], minor: 0).headers["Type"] == "\\ms")
     #expect(try converted("status", minor: 0).method == "GET Status")
     #expect(try converted("OnCommunicate", ["user", "質問"], minor: 0).headers["Sentence"] == "質問")
@@ -60,4 +58,20 @@ private func converted(_ id: String, _ refs: [String] = [], minor: Int = 6) thro
     for (code, action) in [(311, Legacy.Result.Teach.more), (312, .advice), (200, .accepted)] {
         #expect(Legacy.Result(.init(statusCode: code, reasonPhrase: ""), for: request)?.teach == action)
     }
+}
+
+@Test func `protocol selection uses real request failures`() {
+    var mode = Legacy.Mode(declaration: nil)
+    for (version, code) in [("SHIORI/2.0", 200), ("SHIORI/3.0", 400), ("SHIORI/2.3", 500), ("SHIORI/2.9", 400)] {
+        mode.observe(.init(version: version, statusCode: code, reasonPhrase: ""))
+        #expect(mode == .automatic)
+    }
+    let error = ShioriResponse(version: "SHIORI/2.5", statusCode: 400, reasonPhrase: "Bad Request")
+    mode.observe(error)
+    #expect(mode == .legacy(5))
+    mode.observe(.init(version: "SHIORI/2.0", statusCode: 400, reasonPhrase: ""))
+    #expect(mode == .legacy(5))
+    var explicit = Legacy.Mode(declaration: "3.0")
+    explicit.observe(error)
+    #expect(explicit == .modern)
 }

@@ -15,6 +15,8 @@ import Testing
         name: "別のさくら", partnerName: "", fullName: "別", surfaces: [:]
     )
     let id = SSTPFMORecord.identifier(for: ghost)
+    #expect(!SSTPFMORecord.matches(identifier: "", directory: ghost))
+    #expect(!SSTPFMORecord.matches(identifier: "--other-flag", directory: ghost))
     #expect(SSTPFMORecord.matches(identifier: id.uppercased(), directory: ghost))
     #expect(!SSTPFMORecord.matches(identifier: id, directory: second.ghostDirectory))
     #expect(id.count == 32)
@@ -39,5 +41,8 @@ import Testing
     let body = SSTPFMORecord.serialize([valid])
     #expect(body.contains(".modulestate\u{1}shiori:running"))
     #expect(FMOPublisher.payload([record(String(repeating: "あ", count: 22000)), valid]) == Data((body + "\r\n").utf8))
+    let unloaded = SSTPFMORecord(ghostDirectory: valid.ghostDirectory, basewareDirectory: valid.basewareDirectory, name: valid.name, partnerName: "", fullName: valid.fullName, surfaces: [:])
+    let after = String(decoding: FMOPublisher.payload([unloaded]), as: UTF8.self)
+    #expect(after.contains(".name\u{1}あ") && !after.contains("modulestate"))
     #expect(FMOPublisher.payload([]).isEmpty)
 }

@@ -133,7 +133,7 @@ final class SakuraScriptSoundPlayer {
         switch property[split.upperBound...].lowercased() {
         case "pause" where value == "1" || value == "0": command = value == "1" ? .pause(file: name) : .resume(file: name)
         case "playing" where value == "1" || value == "0": command = value == "1" ? .play(file: name, loop: track.propertyValue(for: "loop") == "1", options: []) : .stop(file: name)
-        case "position" where !value.isEmpty && value.allSatisfy { "0123456789:@.-+".contains($0) }: command = .option(file: name, options: ["--seektime=" + value])
+        case "position" where SakuraScriptSoundTrack.seekTime(value, duration: 0, currentTime: 0) != nil: command = .option(file: name, options: ["--seektime=" + value])
         default: throw PropertySystemError.readOnlyProperty(property)
         }
         Task { [weak self, weak track] in
@@ -486,7 +486,7 @@ private final class SakuraScriptSoundTrack {
                     player.rate = min(2, max(0.5, value / 100))
                 }
             case "--seektime":
-                if let seconds = seekTime(parts[1], duration: player.duration, currentTime: player.currentTime) {
+                if let seconds = Self.seekTime(parts[1], duration: player.duration, currentTime: player.currentTime) {
                     player.currentTime = seconds
                 }
             default:
@@ -613,22 +613,37 @@ private final class SakuraScriptSoundTrack {
         }
     }
 
-    private func seekTime(_ source: String, duration: TimeInterval, currentTime: TimeInterval) -> TimeInterval? {
-        let isRelative = source.hasPrefix("@")
-        let value = isRelative ? String(source.dropFirst()) : source
-        let seconds: TimeInterval?
-        if value.contains(":") {
-            let components = value.split(separator: ":").compactMap { Double($0) }
-            guard !components.isEmpty, components.count <= 3 else { return nil }
-            seconds = components.reversed().enumerated().reduce(0) { result, item in
-                result + item.element * pow(60, Double(item.offset))
-            }
-        } else if let milliseconds = Double(value) {
+    static func seekTime(_ source: String, duration: TimeInterval, currentTime: TimeInterval) -> TimeInterval? {
+        let relative = source.hasPrefix("@")
+        var text = source.dropFirst(relative ? 1 : 0)
+        let negative = text.first == "-"
+        if relative, negative || text.first == "+" {
+            text = text.dropFirst()
+        }
+        func number(_ field: Substring) -> Double? {
+            guard !field.isEmpty, field.utf8.allSatisfy({ (48 ... 57).contains($0) }) else { return nil }
+            return Double(field)
+        }
+        let fields = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard let last = fields.last, fields.count <= 3 else { return nil }
+        var seconds = 0.0
+        if fields.count == 1 {
+            guard let milliseconds = number(last) else { return nil }
             seconds = milliseconds / 1000
         } else {
-            seconds = nil
+            for field in fields.dropLast() {
+                guard let component = number(field) else { return nil }
+                seconds = seconds * 60 + component
+            }
+            let parts = last.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count <= 2, let whole = number(parts[0]) else { return nil }
+            seconds = seconds * 60 + whole
+            if parts.count == 2 {
+                guard number(parts[1]) != nil, let fraction = Double("0." + parts[1].prefix(3)) else { return nil }
+                seconds += fraction
+            }
         }
-        guard let seconds else { return nil }
-        return min(duration, max(0, (isRelative ? currentTime : 0) + seconds))
+        guard seconds.isFinite else { return nil }
+        return min(duration, max(0, (relative ? currentTime : 0) + (negative ? -seconds : seconds)))
     }
 }

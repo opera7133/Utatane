@@ -215,7 +215,7 @@ public struct ContentArchiveValidator: Sendable {
                 let candidates = [temporaryRoot] + prefixes.sorted().prefix(16).map { temporaryRoot.appending(path: $0) }
                 for directory in candidates {
                     try checkDeadline(startedAt)
-                    if let message = LegacyGhostInspection.message(root: directory) {
+                    if let message = LegacyGhostInspection.message(root: directory, isArchive: true) {
                         return failureReport(archiveURL: archiveURL, error: .noGhost, detail: message)
                     }
                 }

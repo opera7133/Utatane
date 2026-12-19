@@ -5,7 +5,7 @@
 基準: [SHIORI Eventリスト](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html)
 
 UKADOC掲載イベント数: 311
-調査結果: ✅ 256 / 🟡 46 / ❌ 2 / ➖ 7
+調査結果: ✅ 255 / 🟡 47 / ❌ 2 / ➖ 7
 
 ## 判定
 
@@ -59,7 +59,7 @@ UKADOC掲載イベント数: 311
 | --- | --- | --- |
 | [`OnTeachStart`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeachStart) | ✅ | TeachBoxを表示する直前にReferenceなしで通知 |
 | [`OnTeachInputCancel`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeachInputCancel) | ✅ | TeachBoxをキャンセルまたは閉じた時に空のReference0とReference1=cancelを通知 |
-| [`OnTeach`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeach) | ✅ | 同一ゴーストセッション中の入力履歴をReference0から順に通知 |
+| [`OnTeach`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeach) | 🟡 | 同一ゴーストセッション中の入力履歴をReference0から順に通知。[311・312応答](https://github.com/ukatech/ukadoc-spec/blob/main/spec/shiori3/response.md)による入力ボックスの自動再表示は未対応 |
 | [`OnCommunicate`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnCommunicate) | ✅ | 他ゴースト連携と入力Boxの両経路で送信元をReference0、本文をReference1へ通知。入力キャンセルはOnCommunicateInputCancelとして通知 |
 | [`OnCommunicateInputCancel`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnCommunicateInputCancel) | ✅ | CommunicateBoxをキャンセルまたは閉じた時に空のReference0とReference1=cancelを通知 |
 | [`OnUserInput`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnUserInput) | ✅ | Onで始まらないInputBox IDの決定時にID・入力内容・補足・追加Referenceを通知 |
@@ -491,7 +491,18 @@ SakuraScriptによる時間指定の移動中は約100ミリ秒ごとと移動�
 
 ## 外部SHIORIの旧電文（部分対応）
 
-[旧仕様書](https://usada.sakura.vg/contents/shiori.html)と[shiori.version](https://github.com/ukatech/ukadoc-spec/blob/main/descript/ghost/descript-txt/shiori.version.md)を参照。外部の共通ホスト、Wine、Windows DLL試験ホストではゴーストごとの指定を優先し、省略時は最初の要求前に GET Version SHIORI/2.0 を送ります。2.xの正常応答以外では3.0を使い、2.xから400が返る場合は従来の再試行も利用します。
+[旧仕様書](https://usada.sakura.vg/contents/shiori.html)と[shiori.version](https://github.com/ukatech/ukadoc-spec/blob/main/descript/ghost/descript-txt/shiori.version.md)を参照。外部の共通ホスト、Wine、Windows DLL試験ホストではゴーストごとの指定を優先し、省略時は実際の要求を3.0で送ります。SHIORI/2.0〜2.6の400応答を受けると、その要求から該当バージョンへ切り替えます。明示的な3.0指定には従来の400時の単発再試行を残しています。400を返さない旧栞では shiori.version の指定が必要です。
+
+2026年12月19日にApple Silicon上でモジュールごとに新しい一時フォルダと合成辞書を用意し、先に GET Version SHIORI/2.0 を送る場合と直接 OnBoot を送る場合を比較しました。直接送った場合は6件とも200応答です。辞書によって挙動は変わります。
+
+| 栞 | 先行要求への応答と影響 |
+| --- | --- |
+| YAYA 5 Tc574-11、YAYA 6 Tc608-11 | 合成辞書が SHIORI/3.0 200 を返し、OnBoot 時の要求数が1から2に増加 |
+| 里々 Mc206-9 | SHIORI/3.0 200。起動台詞は同一 |
+| 華和梨 9.3.4、灯 2.003 | ホストが不正な応答として扱い、同じセッションでの次の要求も失敗 |
+| 美坂 101 | モジュールが要求形式を拒否 |
+
+このため通常の起動では先行要求を省いています。再測定は UTATANE_PROBE_LIBS に各dylibを置いたディレクトリ、UTATANE_PROBE_HOST にネイティブホストを指定し、VersionProbeTests テストで行えます。
 
 - 2.0のユーザー入力、Word、Status、2.2のイベント（Reference0〜7）、2.3の名前通知と会話、2.4のTEACH、2.5の文字列取得を合成電文で確認。2.0のみの栞では任意イベントを表現できません。Word・Statusは変換経路のみです。
 - 2.3の返信先は起動中のローカルゴースト。Ageは増加する0〜31の範囲。Surfaceが分かる相手にはGhostExを使います。310と204は無言、311は履歴継続、312は直近の入力を破棄します。

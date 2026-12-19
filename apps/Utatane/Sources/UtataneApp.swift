@@ -2173,6 +2173,7 @@ private struct UtataneRootView: View {
             }
         }
         if let called = calledGhosts.removeValue(forKey: ghost.id) {
+            shioriActive.remove(ghost.id)
             refreshFMO()
             _ = await called.stop()
         }
@@ -2285,8 +2286,7 @@ private struct UtataneRootView: View {
                     )
                 }
                 httpRequests.cancel(reportFailure: false)
-                session = nil
-                refreshFMO()
+                clearMainSession()
                 scriptPlayer.keyboardGamepad.reset()
                 configureContextMenu()
                 _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
@@ -2309,8 +2309,7 @@ private struct UtataneRootView: View {
                 )
             }
             httpRequests.cancel(reportFailure: false)
-            session = nil
-            refreshFMO()
+            clearMainSession()
             scriptPlayer.keyboardGamepad.reset()
             configureContextMenu()
             _ = try? await activeSession.handle(event: SHIORIEventFactory.destroy(isReload: isReload))
@@ -2353,8 +2352,7 @@ private struct UtataneRootView: View {
         speechHistoryPresenter = nil
         speechHistoryWindowController.close()
         httpRequests.cancel(reportFailure: false)
-        session = nil
-        refreshFMO()
+        clearMainSession()
         balloon = nil
         currentGhost = ghost
         configureMenuBarIcon(for: ghost)
@@ -3126,8 +3124,7 @@ private struct UtataneRootView: View {
             return .success(())
         } catch {
             httpRequests.cancel(reportFailure: false)
-            session = nil
-            refreshFMO()
+            clearMainSession()
             balloon = nil
             return .failure(error)
         }
@@ -3162,6 +3159,14 @@ private struct UtataneRootView: View {
 
     private func bootMarkerKey(for ghost: InstalledGhost) -> String {
         "utatane.ghost.hasBooted." + Data(ghost.rootDirectory.standardizedFileURL.path.utf8).base64EncodedString()
+    }
+
+    private func clearMainSession() {
+        session = nil
+        if let currentGhost {
+            shioriActive.remove(currentGhost.id)
+        }
+        refreshFMO()
     }
 
     private func fmoRecords() -> [SSTPFMORecord] {
@@ -3230,11 +3235,14 @@ private struct UtataneRootView: View {
 
     private func selectStartupGhost() {
         let arguments = CommandLine.arguments
-        if let option = arguments.firstIndex(of: "--ghost-uuid"), arguments.indices.contains(option + 1),
-           let target = model.ghosts.first(where: { SSTPFMORecord.matches(identifier: arguments[option + 1], directory: $0.rootDirectory) })
-        {
-            selectedGhostID = target.id
-            return
+        if let option = arguments.firstIndex(of: "--ghost-uuid") {
+            if arguments.indices.contains(option + 1),
+               let target = model.ghosts.first(where: { SSTPFMORecord.matches(identifier: arguments[option + 1], directory: $0.rootDirectory) })
+            {
+                selectedGhostID = target.id
+                return
+            }
+            AppLogStore.shared.warning("--ghost-uuid に一致するゴーストが見つからないため、通常の起動設定を使います。", category: "Ghost")
         }
         switch networkSettings.startupBehavior {
         case .restore:
@@ -4803,6 +4811,7 @@ private struct UtataneRootView: View {
                 do {
                     let engine = try personalityEngine(for: ghost)
                     await targetSession.loadPersonalityEngine(engine)
+                    refreshFMO()
                     _ = try? await targetSession.handle(event: SHIORIEventFactory.initialize())
                     gamepad.activate()
                 } catch {
@@ -4810,6 +4819,8 @@ private struct UtataneRootView: View {
                 }
             } else {
                 gamepad.reset()
+                shioriActive.remove(ghost.id)
+                refreshFMO()
                 await targetSession.unloadPersonalityEngine()
             }
         case .makoto:
@@ -4837,10 +4848,13 @@ private struct UtataneRootView: View {
         }
         let gamepad = calledRuntime?.player.keyboardGamepad ?? scriptPlayer.keyboardGamepad
         gamepad.reset()
+        shioriActive.remove(ghost.id)
+        refreshFMO()
         await targetSession.unloadPersonalityEngine()
         do {
             let engine = try personalityEngine(for: ghost)
             await targetSession.loadPersonalityEngine(engine)
+            refreshFMO()
             _ = try? await targetSession.handle(event: SHIORIEventFactory.initialize(isReload: true))
             gamepad.activate()
         } catch {
@@ -4929,8 +4943,7 @@ private struct UtataneRootView: View {
             speechHistoryPresenter = nil
             speechHistoryWindowController.close()
             httpRequests.cancel(reportFailure: false)
-            session = nil
-            refreshFMO()
+            clearMainSession()
             currentGhost = nil
             selectedShell = nil
             balloon = nil
@@ -5935,8 +5948,12 @@ private struct UtataneRootView: View {
                 let selectedModule = module
                 additionalInspection = { DNProxyPreflight().inspect(directoryURL: master, moduleURL: selectedModule).report }
             }
-            if userSelection == nil, ghost.shioriFilename?.lowercased().hasSuffix("rishu_proxy.dll") == true {
-                additionalInspection = { RishuSession.diagnostic(directory: master) }
+            if descriptor?.id.rawValue == "rishu" || ghost.shioriFilename?.lowercased().hasSuffix("rishu_proxy.dll") == true {
+                let other = additionalInspection
+                let prefix = userSelection == nil ? "" : "配布時の里珠設定（現在は別の栞を手動選択中）\n"
+                additionalInspection = {
+                    [other?(), prefix + RishuSession.diagnostic(directory: master)].compactMap(\.self).joined(separator: "\n")
+                }
             }
             return SHIORIDiagnosticTarget(
                 id: ghost.id.path, name: ghost.name, selectedFilename: ghost.shioriFilename,
@@ -6058,11 +6075,13 @@ private struct UtataneRootView: View {
         defer { statusWindowController.hide(token: token) }
         for runtime in Array(calledGhosts.values) {
             calledGhosts.removeValue(forKey: runtime.ghost.id)
+            shioriActive.remove(runtime.ghost.id)
             refreshFMO()
             _ = await runtime.stop()
         }
         for runtime in Array(cachedCalledGhosts.values) {
             cachedCalledGhosts.removeValue(forKey: runtime.ghost.id)
+            shioriActive.remove(runtime.ghost.id)
             _ = await runtime.stop()
         }
         networkSettings.windowMode = mode
@@ -6574,8 +6593,8 @@ private struct UtataneRootView: View {
         Task {
             guard await runtime.suspendToCache() else { return }
             calledGhosts.removeValue(forKey: runtime.ghost.id)
-            refreshFMO()
             cachedCalledGhosts[runtime.ghost.id] = runtime
+            refreshFMO()
             configureContextMenu()
         }
     }
@@ -6619,6 +6638,7 @@ private struct UtataneRootView: View {
             changeScript: runtime.stopForGhostChange(to: ghost, raisesChangingEvent: raisesChangingEvent)
         )
         calledGhosts.removeValue(forKey: runtime.ghost.id)
+        shioriActive.remove(runtime.ghost.id)
         refreshFMO()
         otherGhostTalkModes.removeValue(forKey: runtime.ghost.id)
         otherSurfaceChangeObservers.remove(runtime.ghost.id)
@@ -6852,6 +6872,7 @@ private struct UtataneRootView: View {
             }
         } catch {
             calledGhosts[ghost.id] = nil
+            shioriActive.remove(ghost.id)
             refreshFMO()
             configureContextMenu()
             throw error
@@ -6864,6 +6885,7 @@ private struct UtataneRootView: View {
         windowScope: Int = 0
     ) {
         guard let runtime = calledGhosts.removeValue(forKey: ghost.id) else { return }
+        shioriActive.remove(ghost.id)
         refreshFMO()
         otherGhostTalkModes.removeValue(forKey: ghost.id)
         otherSurfaceChangeObservers.remove(ghost.id)
@@ -9767,6 +9789,7 @@ private struct UtataneRootView: View {
         let vanishScript = await runtime.stopForVanish()
         guard !runtime.player.didCancelVanishPlayback else { return }
         calledGhosts[ghost.id] = nil
+        shioriActive.remove(ghost.id)
         refreshFMO()
         do {
             try SafeContentTrash().moveToTrash(ghost.rootDirectory, directChildOf: removalContainer)
@@ -9813,8 +9836,7 @@ private struct UtataneRootView: View {
         speechHistoryPresenter = nil
         speechHistoryWindowController.close()
         httpRequests.cancel(reportFailure: false)
-        session = nil
-        refreshFMO()
+        clearMainSession()
         currentGhost = nil
         selectedShell = nil
         balloon = nil
@@ -9946,6 +9968,9 @@ private struct UtataneRootView: View {
                     menuScope: menuScope,
                     windowScope: windowScope
                 )
+            }
+            for id in Array(calledGhosts.keys) + Array(cachedCalledGhosts.keys) {
+                shioriActive.remove(id)
             }
             calledGhosts.removeAll()
             refreshFMO()

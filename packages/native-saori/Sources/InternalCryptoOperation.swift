@@ -111,7 +111,7 @@ struct InternalCryptoOperation {
         let usesInfo = options["info"] != nil || options["info-in"] != nil
         guard alg == "pbkdf2" || options["iterations"] == nil else { throw invalid }
         if alg == "pbkdf2" {
-            guard !usesInfo else { throw invalid }
+            guard !password.isEmpty, !usesInfo else { throw invalid }
             let rounds = try number("iterations", 600_000, 1 ... 10_000_000)
             var result = [UInt8](repeating: 0, count: length)
             let rc = password.withUnsafeBytes { p in salt.withUnsafeBytes { s in

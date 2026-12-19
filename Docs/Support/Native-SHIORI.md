@@ -229,6 +229,12 @@ Base64は通常形式・URL形式、パディングあり・なしを受け付�
 
 返す可否はUtatane自身の能力で、SSPのWindows用コーデック一覧とは異なります。引数と応答の基準は[UKADOC projectのinternal_file仕様](https://github.com/ukatech/ukadoc-spec/tree/main/spec/saori-ex/internal_file)を参照してください。
 
+### 鍵の入力と反復回数
+
+[UKADOCの鍵形式](https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/internal_crypto/internal_crypto_pkey.md)に従い、SAORIヘッダへPEMを渡すときは改行を空白に置き換えて1行にします。DERのBase64形式も利用できます。
+
+PBKDF2では空のパスワードをエラーにします。[DeriveKeyの仕様](https://github.com/ukatech/ukadoc-spec/blob/main/spec/saori-ex/internal_crypto/internal_crypto.DeriveKey.md)に合わせ、反復回数は1〜10,000,000回、既定は600,000回です。小さな値も互換性のため受け付けます。鍵の用途に合う十分な反復回数とソルトは呼び出し側で選んでください。
+
 ### ハッシュと比較
 
 `internal_crypto`のDigest/HMACで`--data-in=file`を指定すると、データ引数をファイルパスとして読みます。
@@ -287,10 +293,14 @@ Diff / 2026-12-20T10:00 / 2026-12-24 / day / --tz=UTC
 
 開発者向けに、一部のWindows DLLをWineなしで別プロセスから呼び出す方法があります。既定では無効です。[試験ホストのセットアップ手順](https://github.com/opera7133/Utatane/blob/main/tools/windows-saori-host/README.md)に従ってPython環境を用意し、信頼できるDLLの実パスとSHA-256を役割ごとに登録してください。移動・更新後は再登録が必要です。
 
+ヘルパーは利用者の権限で動作し、OSのサンドボックスによる隔離はありません。仮想ファイルなどの制限はエミュレーション内に限られるため、出所と内容を信頼できるDLLだけを許可してください。
+
+許可リストのJSONは、ゴーストの配布物や同期フォルダの外にある、利用者本人だけが書き込める場所に保管してください。
+
 対応するWindows APIとファイル操作には制約があります。独自の依存DLL、Windowsの画面、外部通信、実フォルダからの辞書読み込みが必要な場合は、macOS用の互換モジュールやWine経由の利用を検討してください。
 
 ## 古いゴーストの判別
 
-NAR検査では、旧形式のフォルダやファイルの組み合わせ、Windows DLLの公開関数名を調べます。通常の構成で読めたゴーストはエクスプローラとSHIORI読み込み診断でも確認できます。旧形式だけで一覧に出ない場合は、元のNARを検査してください。単に install.txt がない場合は判定を保留します。
+NAR検査では、旧形式のフォルダやファイルの組み合わせ、Windows DLLの公開関数名を調べます。通常の構成で読めたゴーストはエクスプローラとSHIORI読み込み診断でも確認できます。旧形式だけで一覧に出ない場合は、元のNARを検査してください。旧形式の特徴があり通常の構成で読めないNARに限り、`install.txt` の欠落も補足情報として表示します。
 
-[旧SHIORI仕様書](https://usada.sakura.vg/contents/shiori.html)のHTMLソースに残る1.0の getaistringrandom や1.1の getresponse などがあり、request がない場合は旧式の候補です。関数名だけでは確定できません。getresponse の長さ引数はCとDelphiの記述に差があり、戻り値の解放責任や呼出順も実物での確認が必要です。現在は静的診断までです。.ddt や .ddp の復号、旧辞書の自動変換は対象外です。
+[旧SHIORI仕様書](https://usada.sakura.vg/contents/shiori.html)のページソースでは、2026年12月19日に取得した版の50〜270行目がHTMLコメントです。shiori10 アンカー直後の「エクスポートすべき関数」（69〜77行目）に getversion、getaistringrandom、getaistringfromtargetword、getdms、getword、getmatchword、getaistate、load、unload が並び、195行目からは1.1の getresponse の説明があります。request のないDLLを調べるときの手がかりです。response、impression、setupnametable はこの一覧では確認できず、旧構成や複数の公開関数を伴う場合の補助情報として扱います。関数名だけでは確定できません。getresponse の長さ引数はCとDelphiの記述に差があり、戻り値の解放責任や呼出順も実物での確認が必要です。現在は静的診断までです。.ddt や .ddp の復号、旧辞書の自動変換は対象外です。

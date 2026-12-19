@@ -37,6 +37,11 @@ import Testing
     model.selection = Set(model.filteredEntries.first.map { [$0.id] } ?? [])
     #expect(model.filteredEntries == [balloon])
     #expect(model.selectedEntry == balloon)
+    #expect(model.favorites == [ghost.id])
+    model.toggleFavorite(balloon)
+    model.update(entries: [balloon])
+    #expect(model.favorites == [balloon.id])
+    #expect(ContentExplorerModel(defaults: defaults).favorites == [balloon.id])
 }
 
 @MainActor

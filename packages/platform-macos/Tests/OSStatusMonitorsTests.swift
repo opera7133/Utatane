@@ -23,3 +23,16 @@ func `recycle bin references include deltas`() {
         0: "1", 1: "40", 2: "-2", 3: "-60", 4: "1", 5: ""
     ])
 }
+
+@Test @MainActor func `network properties keep event separators out of addresses`() {
+    for expensive in [true, false] {
+        let network = NetworkStatusSnapshot(isOnline: true, addresses: ["192.0.2.1", "2001:db8::1"], interfaceType: "wifi", isExpensive: expensive)
+        let values = MacOSPropertySnapshot.systemValues(battery: nil, network: network)
+        #expect(values["system.network.ipaddress"] == "192.0.2.1")
+        #expect(network.references[1] == "192.0.2.1\u{1}2001:db8::1")
+        #expect(values["system.network.cost"] == (expensive ? "fixed" : "unrestricted"))
+        #expect(values["system.network.cost"] == network.references[5])
+    }
+    let empty = NetworkStatusSnapshot(isOnline: false, addresses: [], interfaceType: "none", isExpensive: false)
+    #expect(MacOSPropertySnapshot.systemValues(battery: nil, network: empty)["system.network.ipaddress"] == "")
+}

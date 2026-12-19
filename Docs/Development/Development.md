@@ -180,4 +180,4 @@ swift build --package-path packages -c release --product utatane-mcp
 | 配布モジュール | Swift、C++、外部ランタイムの最低OS、依存ライブラリ、パッケージ検証の条件を確認。初回の試験ビルドで2〜4人日 |
 | 実機 | macOS 13での起動、権限、設定、シェル操作、音声、追加モジュールの回帰確認は別途。IntelとApple Silicon双方が必要 |
 
-Sources の上記4パターンには旧形式の onChange も含まれます。検索結果は候補であり、ビルドエラー数とは異なります。見積もりは移行可否を判断するための概算です。現在の配布要件はmacOS 14以降です。
+2026年12月19日の apps/Utatane/Sources と packages/platform-macos/Sources の検索では、`@Observable` が2件、`@Bindable` が1件、`ContentUnavailableView` が12件、`.onChange(of:` が33件でした。最後の集計には旧形式も含まれます。検索結果は候補であり、ビルドエラー数とは異なります。見積もりは移行可否を判断するための概算です。現在の配布要件はmacOS 14以降です。

@@ -63,7 +63,7 @@ SEND／NOTIFYは`Ghost`または`ReceiverGhostName`で起動中ゴーストを�
 
 ### macOSのFMOとREADFMO
 
-[UKADOCのFMO](https://github.com/ukatech/ukadoc-spec/blob/main/spec/fmo-mutex/fmo.md)に合わせ、先頭4バイトに確保サイズ65536をリトルエンディアンで格納します。続くUTF-8本文はGetFMOの各行にCRLFを付け、末尾はNULです。65531バイトに収まるゴースト単位で格納します。外部栞など読み込みを確認できる場合は`modulestate`に`shiori:running`を付けます。WindowsのHWND、MAKOTO・通信異常などの状態は対象外です。
+[UKADOCのFMO](https://github.com/ukatech/ukadoc-spec/blob/main/spec/fmo-mutex/fmo.md)に合わせ、先頭4バイトに確保サイズ65536をリトルエンディアンで格納します。続くUTF-8本文はGetFMOの各行にCRLFを付け、末尾はNULです。パス順にゴースト単位で格納し、残り容量（本文最大65531バイト）に収まらないレコードは通知なしで飛ばします。セマフォを約100ms取得できないときは共有メモリとセマフォを作り直して同じ更新を1回再送します。再失敗時は公開用プロセスを終了し、本体が次回以降の更新で再起動を試みます。読み手は更新ごとに両方を開き直してください。外部栞など読み込みを確認できる場合は`modulestate`に`shiori:running`を付けます。WindowsのHWND、MAKOTO・通信異常などの状態は対象外です。
 
 macOS上で同じユーザーから読むには、次の手順を使います。名前末尾のUIDは`id -u`で得た10進数です。
 

@@ -37,9 +37,20 @@ run = "python3 Scripts/generate-localizations.py --check"
 description = "Check documented UKADOC syntax against production source"
 run = "python3 Scripts/check-ukadoc-compatibility.py"
 
+[tasks.host-tests]
+description = "Check DLL virtual state and the macOS FMO publisher"
+run = [
+    "python3 -I -S tools/windows-saori-host/test_virtual_state.py",
+    "python3 -I -S Scripts/test-fmo.py"
+]
+
+[tasks.corpus-test]
+description = "Test compatibility report generation with synthetic archives"
+run = "python3 Scripts/test-compatibility-corpus.py"
+
 [tasks.check]
 description = "Run all local checks"
-depends = ["localization-check", "ukadoc-compatibility-check", "lint", "test", "build"]
+depends = ["host-tests", "corpus-test", "localization-check", "ukadoc-compatibility-check", "lint", "test", "build"]
 
 [tasks.build-hosts]
 description = "Build the Windows DLL helper binary with zig"

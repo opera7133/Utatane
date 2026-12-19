@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UtataneCore
 @testable import UtatanePlatformMacOS
 
 private func silentSoundWave(milliseconds: UInt32) -> Data {
@@ -144,7 +145,14 @@ private func silentSoundWave(milliseconds: UInt32) -> Data {
     try await requireEventually { player.propertyValue(for: "currentghost.sound(a.wav).playing") == "1" }
     _ = try player.setProperty("1", for: "currentghost.sound(a.wav).pause")
     try await requireEventually { player.propertyValue(for: "currentghost.sound.index(0).pause") == "1" }
-    _ = try player.setProperty("1500", for: "currentghost.sound(a.wav).position")
+    for invalid in ["1::2", "@", ":1", "1:", "1:bad:2", "1.5", "0:01:2.3.4", "-1"] {
+        #expect(throws: PropertySystemError.self) {
+            try player.setProperty(invalid, for: "currentghost.sound(a.wav).position")
+        }
+    }
+    _ = try player.setProperty("0:02.0009", for: "currentghost.sound(a.wav).position")
+    try await requireEventually { player.propertyValue(for: "currentghost.sound.index(0).position") == "2000" }
+    _ = try player.setProperty("@-500", for: "currentghost.sound(a.wav).position")
     try await requireEventually { player.propertyValue(for: "currentghost.sound.index(0).position") == "1500" }
     _ = try player.setProperty("0", for: "currentghost.sound(a.wav).playing")
     try await requireEventually { player.propertyValue(for: "currentghost.sound.count") == "0" }

@@ -169,7 +169,7 @@ public struct ShellLoader: Sendable {
             .appending(path: normalizedFilename, directoryHint: .notDirectory)
             .standardizedFileURL
             .resolvingSymlinksInPath()
-        guard ["png", "apng", "gif", "webp"].contains(imageURL.pathExtension.lowercased()),
+        guard Self.supportsSurfaceImageExtension(imageURL.pathExtension),
               imageURL.path.hasPrefix(root.path + "/"),
               FileManager.default.fileExists(atPath: imageURL.path)
         else {
