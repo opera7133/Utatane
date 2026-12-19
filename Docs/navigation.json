@@ -119,6 +119,12 @@
           "title": "SHIORI開発者向け対応ガイド"
         },
         {
+          "file": "Creators/Internal-SAORI.md",
+          "slug": "creators/internal-saori",
+          "title": "内蔵SAORIと互換モジュールの仕様",
+          "help": false
+        },
+        {
           "file": "Creators/nijigenerate-shell.md",
           "slug": "create/nijigenerate",
           "title": "nijigenerateシェル"

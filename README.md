@@ -1,6 +1,6 @@
 # Utatane / 転寝
 
-Utataneは、伺かのゴーストをmacOSで動かすためのアプリです。
+伺かのゴーストをmacOSで動かすアプリです。SSP向けに配布されているゴーストを、Macのデスクトップに立たせて話せます。
 
 [公式サイト・ダウンロード](https://dl.wmsci.com/utatane/) · [使い方](https://dl.wmsci.com/utatane/docs/) · [変更履歴](CHANGELOG.md)
 
@@ -8,40 +8,42 @@ Utataneは、伺かのゴーストをmacOSで動かすためのアプリです�
 
 ## インストール
 
+macOS 14以降が必要です。
+
 1. [公式サイト](https://dl.wmsci.com/utatane/)からmacOS版をダウンロードする
-2. DMGを開き、`Utatane.app`をApplicationsへドラッグする。ZIPの場合は展開して「アプリケーション」フォルダへ移動する
-3. Utataneを起動し、画面の案内に従ってSHIORIモジュールを導入する
+2. DMGを開き、`Utatane.app`をApplicationsへドラッグする（ZIPの場合は展開して「アプリケーション」フォルダへ）
+3. 起動し、画面の案内に従ってSHIORIモジュールを導入する
 
-同梱ゴースト「りあ」とバルーン「Ria」が使えます。公式配布版はDeveloper ID署名・公証済みです。過去の版は[Releases](https://github.com/opera7133/Utatane/releases)から取得できます。
+導入が終わると、同梱ゴースト「りあ」とバルーン「Ria」が使えます。公式配布版はDeveloper ID署名・公証済みです。過去の版は[Releases](https://github.com/opera7133/Utatane/releases)にあります。
 
-## 主な機能
+## できること
 
 - ゴーストとの会話、選択肢、マウス操作への反応
 - シェル・バルーンの切り替え、着せ替え、アニメーション
-- 複数ゴーストの起動、ウィンドウモード、発話履歴
+- 複数ゴーストの同時起動、ウィンドウモード、発話履歴
 - NARのインストール、SSPフォルダからの取り込み、コンテンツの更新・管理
 - YAYA・里々・華和梨などのmacOS用SHIORI、SAORI、プラグインの利用
-- 音声の読み上げ・認識、カレンダー、ヘッドライン、SSTPによる連携
+- 音声の読み上げ・認識、カレンダー、ヘッドライン、SSTP連携
 
-日本語・英語・簡体字中国語・繁体字中国語・韓国語に対応しています。
+表示言語は日本語・英語・簡体字中国語・繁体字中国語・韓国語に対応しています。
 
 ## ゴーストを追加する
 
-配布されているNARをUtataneへドラッグ＆ドロップして追加できます。展開済みのSSPフォルダから、ゴーストやバルーンを取り込むこともできます。詳しくは[コンテンツの管理](Docs/Guide/Content.md)を参照してください。
+配布されているNARをUtataneへドラッグ＆ドロップしてください。展開済みのSSPフォルダからゴーストやバルーンを取り込むこともできます。詳しくは[コンテンツの管理](Docs/Guide/Content.md)へ。
 
-ゴーストが使うSHIORIや外部モジュールによって、動作する範囲が異なります。Windows向けのDLLやexeを使う場合は、対応するmacOS用モジュールやWineの設定が必要です。[互換性の確認](Docs/Support/Compatibility.md)と[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)を確認してください。
+ゴーストが使うSHIORIや外部モジュールによって、動く範囲は変わります。Windows向けのDLLやexeを使うゴーストには、対応するmacOS用モジュールかWineの設定が必要です。自分のゴーストが動くかどうかは[互換性の確認](Docs/Support/Compatibility.md)で、モジュールの入れ方は[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)で確認できます。
 
 ## 関連リンク
 
 - [ドキュメント一覧](Docs/README.md)・[トラブル対処](Docs/Support/Troubleshooting.md)
 - [モジュールカタログ](https://dl.wmsci.com/utatane/modules/)：SHIORI・SAORI・プラグインの配布と導入手順
-- [NAR検査](https://utatane-validate.wmsci.com/)：NARの構成や対応状況を確認
+- [NAR検査](https://utatane-validate.wmsci.com/)：NARの構成や対応状況の確認
 - [制作者向けガイド](Docs/Creators/Content-Authoring.md)・[ビルド・開発の手順](Docs/Development/Development.md)
 
 ## ライセンス
 
-Utatane本体は[MIT License](LICENSE)で公開しています。NAR検証にはIgor Pavlovによるpublic domainの[LZMAデコーダー](packages/content-validator-lzma/NOTICE.txt)も使用しています。
+Utatane本体は[MIT License](LICENSE)です。NAR検証にはIgor Pavlovによるpublic domainの[LZMAデコーダー](packages/content-validator-lzma/NOTICE.txt)も使っています。
 
-SHIORI・SAORIの配布物とライセンスは[Utatane Modules](https://github.com/opera7133/utatane-modules)で確認できます。SHIORI・SAORIはモジュールカタログから追加できます。
+SHIORI・SAORIの配布物とライセンスは[Utatane Modules](https://github.com/opera7133/utatane-modules)で確認できます。モジュールはカタログから追加できます。
 
 同梱ゴースト「りあ」のシェルには、ボトル猫さんの「p016（寝不足）」を使用しています。専用バルーン「Ria」は、ろすえんさんの「[something like Template](https://github.com/lost-nd-xxx/something_like_balloon)」を元に制作しています。詳しい規約とクレジットは、それぞれの同梱READMEを参照してください。

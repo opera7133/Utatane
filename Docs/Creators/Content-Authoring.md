@@ -104,7 +104,7 @@ macOS用モジュールは`ghost/master`へ配置します。両OS向けに配�
 
 ## SAORIを対応させる
 
-まず[対応SAORIの一覧](../Support/Native-SHIORI.md#共通saoriブリッジ)に同じ機能がないか確認します。対応SHIORIがSAORI構文から呼び出す場合、`mciaudior.dll`などの既知名は導入済みのdylibへ接続されます。
+まず[対応SAORIの一覧](../Support/Native-SHIORI.md#saori)に同じ機能がないか確認します。対応SHIORIがSAORI構文から呼び出す場合、`mciaudior.dll`などの既知名は導入済みのdylibへ接続されます。
 
 独自SAORIは標準SAORI/1.0の電文と、SHIORIと同じ`loadu`（または`load`）、`request`、`unload`を持つmacOS用モジュールとして移植します。既存版と要求・応答の意味を揃え、ファイル、音声、クリップボードなどOS依存部分だけを差し替えると、呼び出す辞書を共通化できます。
 
