@@ -44,6 +44,9 @@ public actor ShiolinkPersonalityEngine: PersonalityEngine {
         }
         let raw = try await session.request(adapter.request(for: event, context: context).serialized())
         let response = try ShioriMessageParser.parseResponse(raw)
+        if let followUp = PersonalityResponse.teachResponse(for: event, status: response.statusCode) {
+            return followUp
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw ShiolinkError.protocolFailure("SHIORI returned \(response.statusCode)")
         }

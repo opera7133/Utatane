@@ -113,7 +113,7 @@ public struct ShellLoader: Sendable {
 
     public func loadSurface(id: Int, from shellDirectory: URL) throws -> SurfaceAsset {
         let candidates = [
-            String(format: "surface%04d", id),
+            String(format: "surface%04lld", Int64(id)),
             "surface\(id)"
         ]
         let fileManager = FileManager.default
@@ -132,6 +132,15 @@ public struct ShellLoader: Sendable {
             )
         }
 
+        // Keep the usual spellings on the fast path. Other zero padding is
+        // also accepted by the shell inventory, including surface01000.png.
+        if id >= 0,
+           let files = try? fileManager.contentsOfDirectory(atPath: shellDirectory.path),
+           let filename = files.filter({ surfaceID(fromImageFilename: $0) == id }).min(),
+           let asset = try? loadElement(filename: filename, from: shellDirectory)
+        {
+            return SurfaceAsset(id: id, imageURL: asset.imageURL, alphaMaskURL: asset.alphaMaskURL)
+        }
         throw ShellError.missingSurface(id: id, directory: shellDirectory)
     }
 

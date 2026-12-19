@@ -31,6 +31,9 @@ public actor RishuPersonalityEngine: PersonalityEngine {
     public func response(for event: GhostEvent) async throws -> PersonalityResponse {
         let raw = try await session.request(adapter.request(for: event, context: .init(status: requestStatus)).serialized())
         let response = try ShioriMessageParser.parseResponse(raw)
+        if let followUp = PersonalityResponse.teachResponse(for: event, status: response.statusCode) {
+            return followUp
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw RishuError.protocolFailure("SHIORI returned \(response.statusCode)")
         }

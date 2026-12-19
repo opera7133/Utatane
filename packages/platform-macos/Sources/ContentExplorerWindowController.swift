@@ -53,6 +53,10 @@ public struct ContentExplorerEntry: Identifiable, Sendable, Equatable {
     public let missingModuleNames: [String]
 
     public var id: String {
+        Self.identifier(kind: kind, directory: directory)
+    }
+
+    static func identifier(kind: ContentExplorerKind, directory: URL) -> String {
         "\(kind.rawValue):\(directory.standardizedFileURL.path)"
     }
 

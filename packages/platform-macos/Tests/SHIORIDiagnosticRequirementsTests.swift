@@ -18,3 +18,16 @@ import Testing
     #expect(report.contains("DNProxy: module not installed"))
     #expect(report.contains("No external module path resolved"))
 }
+
+@Test func `missing selection shows recovery before technical details`() async throws {
+    let path = "/tmp/\(UUID().uuidString).dylib"
+    let target = SHIORIDiagnosticTarget(id: "/ghost", name: "probe", selectedFilename: "shiori.dll", macOSOverride: nil,
+                                        moduleURL: URL(filePath: path), runtimeResult: "not started", selectionPath: path,
+                                        guidance: ["Install required SAORI"])
+    let report = await SHIORIModuleInspector.inspect(target)
+    let recovery = try #require(report.range(of: String(localized: "手動選択したファイルが見つかりません。選び直すか「自動選択に戻す」を押してください。")))
+    let requirements = try #require(report.range(of: "Install required SAORI"))
+    let details = try #require(report.range(of: "SHIORI: probe"))
+    #expect(recovery.lowerBound < requirements.lowerBound && requirements.lowerBound < details.lowerBound)
+    #expect(report.contains("Module file does not exist"))
+}

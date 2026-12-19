@@ -3,10 +3,38 @@ import Testing
 import UtataneBalloon
 import UtataneCore
 @testable import UtatanePlatformMacOS
+import UtataneRuntime
 import UtataneSakuraScript
 
 @MainActor
 struct TextInputWindowControllerTests {
+    @Test func `teach box reopens after more and advice`() async throws {
+        let controller = TextInputWindowController()
+        defer { controller.close() }
+        var events = [GhostEvent]()
+        let task = Task { @MainActor in
+            await controller.showTeachBox(initialValue: "hint", appearance: nil, isActive: { true }) { event in
+                guard case .shiori("OnTeach", _) = event else { return nil }
+                events.append(event)
+                switch events.count {
+                case 1: return .teachResponse(for: event, status: 311)
+                case 2: return .teachResponse(for: event, status: 312)
+                default: return .init(script: .init(rawValue: "saved"))
+                }
+            }
+        }
+        defer { task.cancel() }
+        for (index, text) in ["name", "incorrect", "correct"].enumerated() {
+            try await requireEventually { controller.window != nil }
+            _ = try #require(controller.window)
+            #expect(controller.currentValue == (index == 0 ? "hint" : ""))
+            controller.submitCurrent(text)
+        }
+        #expect(await task.value?.rawValue == "saved")
+        #expect(controller.window == nil)
+        #expect(events.last == SHIORIEventFactory.teach(history: ["name", "correct"]))
+    }
+
     @Test func `plugin input requests completion before showing and submits to its event owner`() async throws {
         let controller = TextInputWindowController()
         defer { controller.close() }

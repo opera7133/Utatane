@@ -26,12 +26,13 @@ public struct SHIORIDiagnosticTarget: Identifiable, Sendable {
     public let availableModules: [SHIORIModuleChoice]
     public let kindIDs: [String]
     public let moduleRequirementsReport: String
+    public let guidance: [String]
 
     public init(
         id: String, name: String, selectedFilename: String?, macOSOverride: String?,
         moduleURL: URL?, runtimeResult: String,
         selectionPath: String? = nil, selectionKind: String? = nil,
-        availableModules: [SHIORIModuleChoice] = [], kindIDs: [String] = [], moduleRequirementsReport: String = "", additionalInspection: (@Sendable () -> String)? = nil
+        availableModules: [SHIORIModuleChoice] = [], kindIDs: [String] = [], moduleRequirementsReport: String = "", guidance: [String] = [], additionalInspection: (@Sendable () -> String)? = nil
     ) {
         self.selectionPath = selectionPath
         self.selectionKind = selectionKind
@@ -45,6 +46,7 @@ public struct SHIORIDiagnosticTarget: Identifiable, Sendable {
         self.moduleURL = moduleURL
         self.runtimeResult = runtimeResult
         self.moduleRequirementsReport = moduleRequirementsReport
+        self.guidance = guidance
     }
 }
 
@@ -59,6 +61,7 @@ public enum SHIORIModuleInspector {
         #else
             let architecture = "x86_64"
         #endif
+        var guidance = target.guidance
         var lines = [
             "SHIORI: \(target.name)",
             "Ghost: \(target.id)",
@@ -70,26 +73,44 @@ public enum SHIORIModuleInspector {
             target.moduleRequirementsReport,
             ""
         ]
+        func formattedReport() -> String {
+            let header = guidance.isEmpty ? [] : [String(localized: "確認すること")] + guidance.map { "• " + $0 } + [""]
+            return (header + lines).joined(separator: "\n")
+        }
         if let inspection = target.additionalInspection {
             lines += [inspection(), ""]
         }
         guard let url = target.moduleURL else {
             lines.append("No external module path resolved. Built-in engines / SHIOLINK do not require a generic dylib; configured native modules may be unavailable. See the initialization result above.")
-            return lines.joined(separator: "\n")
+            return formattedReport()
         }
         lines.append("Module: \(url.path)")
         guard FileManager.default.fileExists(atPath: url.path) else {
+            if target.selectionPath != nil {
+                guidance.insert(String(localized: "手動選択したファイルが見つかりません。選び直すか「自動選択に戻す」を押してください。"), at: 0)
+            } else if target.macOSOverride != nil {
+                guidance.insert(String(localized: "shiori.macos の指定先が見つかりません。配布元の配置手順を確認してください。"), at: 0)
+            } else if guidance.isEmpty {
+                guidance.append(String(localized: "栞のファイルが見つかりません。配布元のアーカイブと導入先を確認してください。"))
+            }
             lines.append("ERROR: Module file does not exist.")
-            return lines.joined(separator: "\n")
+            return formattedReport()
         }
         lines += ["", "File format:", run("/usr/bin/file", [url.path])]
         guard ["dylib", "so", "bundle"].contains(url.pathExtension.lowercased()) else {
-            lines.append("Windows DLL execution requires Wine and its DLL host; this is not a macOS dylib.")
-            return lines.joined(separator: "\n")
+            if url.pathExtension.lowercased() == "dll" {
+                lines.append(String(localized: "Windows DLLです。対応するmacOS用モジュール、設定済みのWine、または開発者向け試験ホストが必要です。"))
+            } else {
+                lines.append("Not a macOS dynamic library.")
+            }
+            return formattedReport()
         }
         let architectures = run("/usr/bin/lipo", ["-archs", url.path])
         lines += ["", "Architectures:", architectures]
-        if !architectures.split(whereSeparator: \.isWhitespace).contains(Substring(architecture)) {
+        if architectures.hasPrefix("Inspection failed") {
+            lines.append("Unable to inspect the binary format.")
+        } else if !architectures.split(whereSeparator: \.isWhitespace).contains(Substring(architecture)) {
+            guidance.insert(String(localized: "このMacのCPUに対応する版を選び、栞を再読み込みしてください。"), at: 0)
             lines.append("WARNING: The current app CPU was not found in the architecture list.")
         }
         let symbols = run("/usr/bin/nm", ["-gU", url.path])
@@ -103,7 +124,7 @@ public enum SHIORIModuleInspector {
             "", "Linked libraries:", run("/usr/bin/otool", ["-L", url.path]),
             "", "Static inspection does not call load/request/unload. The last initialization result above comes from an actual startup attempt."
         ]
-        return lines.joined(separator: "\n")
+        return formattedReport()
     }
 
     private static func run(_ executable: String, _ arguments: [String]) -> String {

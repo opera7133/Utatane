@@ -7,9 +7,31 @@ public final class ContentPickerWindowController: NSObject, NSWindowDelegate {
         public let id: URL
         public let name: String
 
-        public init(id: URL, name: String) {
+        let isPrevious: Bool
+        let isFavorite: Bool
+        let detail: String?
+
+        public init(id: URL, name: String, isPrevious: Bool = false, isFavorite: Bool = false, detail: String? = nil) {
+            self.isPrevious = isPrevious
+            self.isFavorite = isFavorite
+            self.detail = detail
             self.id = id
             self.name = name
+        }
+    }
+
+    public static func startupEntries(_ entries: [Entry], previous: URL?, defaults: UserDefaults = .standard) -> [Entry] {
+        let favorites = ContentExplorerModel(defaults: defaults).favorites
+        let counts = Dictionary(grouping: entries, by: \.name)
+        return entries.map { entry in
+            Entry(id: entry.id, name: entry.name, isPrevious: entry.id == previous,
+                  isFavorite: favorites.contains(ContentExplorerEntry.identifier(kind: .ghost, directory: entry.id)),
+                  detail: (counts[entry.name]?.count ?? 0) > 1 ? entry.id.path : nil)
+        }.sorted { lhs, rhs in
+            if lhs.isPrevious != rhs.isPrevious {
+                return lhs.isPrevious
+            }
+            return lhs.isFavorite && !rhs.isFavorite
         }
     }
 
@@ -96,7 +118,22 @@ private struct ContentPickerView: View {
             Text(title)
                 .font(.title2.weight(.semibold))
             List(entries, selection: $selection) { entry in
-                Text(entry.name).tag(entry.id)
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(entry.name)
+                        if let detail = entry.detail {
+                            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(detail)
+                        }
+                    }
+                    Spacer()
+                    if entry.isPrevious {
+                        Text("前回起動").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if entry.isFavorite {
+                        Image(systemName: "heart.fill").foregroundStyle(.pink).accessibilityLabel("お気に入り")
+                    }
+                }
+                .tag(entry.id)
             }
             HStack {
                 if allowsCancel {

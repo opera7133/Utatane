@@ -76,7 +76,7 @@ public actor GhostSession {
                 logResponse(event: event, response: rawResponse)
                 return nil
             }
-            let response = PersonalityResponse(script: rawResponse.script.map(translate), references: rawResponse.references)
+            let response = PersonalityResponse(script: rawResponse.script.map(translate), references: rawResponse.references, teachFollowUp: rawResponse.teachFollowUp)
             logResponse(event: event, response: response)
             return response
         } catch {

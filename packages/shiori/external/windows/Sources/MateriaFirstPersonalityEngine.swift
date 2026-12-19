@@ -63,6 +63,9 @@ public actor MateriaFirstPersonalityEngine: PersonalityEngine {
             activeSession.close()
             session = nil
         }
+        if let followUp = PersonalityResponse.teachResponse(for: event, status: response.statusCode) {
+            return followUp
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw MateriaFirstPersonalityError.unsuccessfulResponse(
                 response.statusCode,

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UtataneBalloon
 import UtataneCore
+import UtataneRuntime
 import UtataneSakuraScript
 
 @MainActor
@@ -236,6 +237,21 @@ public final class TextInputWindowController: NSObject, NSWindowDelegate {
             currentValue = ""
         }
         request?.onCommit(value)
+    }
+
+    public func showTeachBox(
+        initialValue: String, appearance: Appearance?,
+        isActive: () -> Bool,
+        send: (GhostEvent) async throws -> PersonalityResponse?
+    ) async -> SakuraScript? {
+        await TeachDialogue.run(initialValue: initialValue, isActive: isActive, send: send) { initial, autocomplete in
+            await showPrompt(
+                title: String(localized: "文字を入力"),
+                initialValue: initial,
+                autocompleteValues: Self.autocompleteValues(from: autocomplete),
+                appearance: appearance
+            )
+        }
     }
 
     public func showPrompt(

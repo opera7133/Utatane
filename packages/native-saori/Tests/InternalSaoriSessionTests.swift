@@ -44,12 +44,12 @@ private struct AsyncImageCapabilityReader: InternalSaoriMediaReading {
 private final class InternalEventRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [InternalSaoriEvent] = []
-    private var waiter: (Int, CheckedContinuation<[InternalSaoriEvent], Never>)?
+    private var waiter: (id: UUID, count: Int, continuation: CheckedContinuation<[InternalSaoriEvent], Never>)?
 
     func record(_ event: InternalSaoriEvent) {
         lock.withLock {
             recorded.append(event)
-            if let (count, continuation) = waiter, recorded.count >= count {
+            if let (_, count, continuation) = waiter, recorded.count >= count {
                 waiter = nil
                 continuation.resume(returning: recorded)
             }
@@ -58,16 +58,21 @@ private final class InternalEventRecorder: @unchecked Sendable {
 
     func events(count: Int) async -> [InternalSaoriEvent] {
         await withCheckedContinuation { continuation in
-            lock.withLock {
+            let id = UUID()
+            let pending = lock.withLock {
                 if recorded.count >= count {
                     continuation.resume(returning: recorded)
-                } else {
-                    waiter = (count, continuation)
+                    return false
                 }
+                waiter = (id, count, continuation)
+                return true
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { [self] in
+            guard pending else { return }
+            // This is a deadlock guard. Parallel AppKit and host tests can delay
+            // OperationQueue callbacks. Each guard belongs to one wait only.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) { [self] in
                 lock.withLock {
-                    if let (_, continuation) = waiter {
+                    if let (activeID, _, continuation) = waiter, activeID == id {
                         waiter = nil
                         continuation.resume(returning: recorded)
                     }

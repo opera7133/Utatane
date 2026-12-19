@@ -503,6 +503,13 @@ func `uses scope specific balloon image and falls back for additional characters
     let kero = directory.appending(path: "balloonk0.png")
     try Data().write(to: kero)
     #expect(try loader.imageURL(speaker: .character(scope: 2), in: balloon) == kero)
+    #expect(loader.displayStyle(10, speaker: .kero, in: balloon) == 0)
+    #expect(loader.displayStyle(-1, speaker: .kero, in: balloon) == -1)
+    #expect(loader.displayStyle(11, speaker: .kero, in: balloon) == 11)
+    try Data().write(to: directory.appending(path: "balloonk1.png"))
+    #expect(loader.displayStyle(11, speaker: .kero, in: balloon) == 1)
+    try Data().write(to: directory.appending(path: "balloons10.png"))
+    #expect(loader.displayStyle(10, speaker: .kero, in: balloon) == 10)
 
     let scope2 = directory.appending(path: "balloonp2def0.png")
     try Data().write(to: scope2)

@@ -93,7 +93,10 @@ func `renders installed CLDSP2 surfaces without changing ghost files`() throws {
     defer { controller.hideAll() }
     try controller.show(shell: shell, defaultSurfaceIDs: [0: 0, 1: 1, 2: 2, 3: 5, 4: 21, 5: 21])
     #expect(controller.visibleScopes == [0, 1, 2, 3, 4, 5])
-    for id in [21, 8, 2000, 3000] {
+    // Newer clocks reference the first direction image through animation 3300.
+    let clock = shell.surfaces[0]?.animations.first { $0.id == 3300 }?.patterns.first?.surfaceID
+    let clockSurface = shell.surfaces[3000] == nil && clock == 1200 ? 1200 : 3000
+    for id in [21, 8, 2000, clockSurface] {
         #expect(shell.surfaces[id] != nil)
         try controller.changeSurface(to: id)
         let image = try #require(controller.renderedImage(for: 0))
@@ -318,6 +321,40 @@ func `renders installed CLDSP2 surfaces without changing ghost files`() throws {
     defer { controller.hideAll() }
 
     #expect(try #require(controller.renderedImage()).transparentPixelRatio == 0)
+}
+
+@MainActor
+@Test func `missing overlay elements preserve base and later layers`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try makePNG(width: 8, height: 6).write(to: root.appending(path: "body.png"))
+    try makePNG(width: 8, height: 6, color: NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1))
+        .write(to: root.appending(path: "surface2.png"))
+    try Data("seriko.use_self_alpha,1".utf8).write(to: root.appending(path: "descript.txt"))
+    try Data("""
+    surface0{
+    element0,base,body.png,0,0
+    animation0.interval,runonce
+    animation0.pattern0,overlay,1,0,0,0
+    animation1.interval,runonce
+    animation1.pattern0,overlay,2,0,0,0
+    }
+    surface1{
+    element0,overlay,absent.png,0,0
+    }
+    """.utf8).write(to: root.appending(path: "surfaces.txt"))
+    let shell = try ShellLoader().load(from: root)
+    let controller = SurfaceWindowController()
+    defer { controller.resetContent() }
+    try controller.show(shell: shell, surfaceID: 0)
+    #expect(shell.surfaces[0]?.animations.count == 2)
+    let color = try #require(controller.renderedImage()?.colorAtCenter())
+    #expect(color.redComponent > 0.9)
+    #expect(color.redComponent - color.greenComponent > 0.6)
+    #expect(throws: ShellError.missingElement(filename: "absent.png", directory: root)) {
+        try controller.changeSurface(to: 1)
+    }
 }
 
 @MainActor

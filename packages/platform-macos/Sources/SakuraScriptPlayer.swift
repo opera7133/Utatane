@@ -877,8 +877,15 @@ public final class SakuraScriptPlayer {
         var textStyleByScope: [Int: BalloonTextStyle] = [:]
         var styleRunsByScope = previousContent.mapValues(\.styles)
         var inlineImagesByScope = previousContent.mapValues(\.inlineImages)
+        func displayStyle(_ style: Int, scope: Int) -> Int {
+            let speaker: BalloonSpeaker = scope == 0 ? .sakura : (scope == 1 ? .kero : .character(scope: scope))
+            return BalloonLoader().displayStyle(style, speaker: speaker, in: balloon)
+        }
         var balloonStyleByScope = defaultBalloonSurfaceIDs
-        runtimeBalloonStyles = defaultBalloonSurfaceIDs
+        for (scope, style) in defaultBalloonSurfaceIDs {
+            balloonStyleByScope[scope] = displayStyle(style, scope: scope)
+        }
+        runtimeBalloonStyles = balloonStyleByScope
         var activatedScopes = continuesPreviousDialogue
             ? Set(balloonWindowController.visibleScopes)
             : Set<Int>()
@@ -1396,7 +1403,8 @@ public final class SakuraScriptPlayer {
                             pendingTokens.insert(contentsOf: playbackTokens(response), at: pendingTokens.startIndex)
                         }
                     }
-                case let .balloonSurface(style):
+                case let .balloonSurface(requestedStyle):
+                    let style = displayStyle(requestedStyle, scope: scope)
                     balloonStyleByScope[scope] = style
                     runtimeBalloonStyles[scope] = style
                     if style < 0 {

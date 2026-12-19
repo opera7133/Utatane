@@ -34,7 +34,7 @@ actor FallbackPersonalityEngine: PersonalityEngine {
 
     func response(for event: GhostEvent) async throws -> PersonalityResponse {
         let response = try await primary.response(for: event)
-        if response.script != nil || !response.references.isEmpty {
+        if response.teachFollowUp != nil || response.script != nil || !response.references.isEmpty {
             return response
         }
         return try await fallback.response(for: event)
@@ -142,6 +142,9 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
                 return .init(script: nil)
             }
         }
+        if let followUp = PersonalityResponse.teachResponse(for: event, status: response.statusCode) {
+            return followUp
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw ExternalModuleRuntimeError.requestFailed(response.statusCode)
         }
@@ -158,8 +161,11 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
         guard let query = Shiori2Compatibility.convert(request, minor: minor, surfaces: list, conversation: conversation) else { return .init(script: nil) }
         let reply = try await ShioriMessageParser.parseResponse(backend.request(query.serialized(), propertyReader: propertyReader))
         guard let result = Shiori2Compatibility.Result(reply, for: query) else { throw ExternalModuleRuntimeError.requestFailed(reply.statusCode) }
-        if !result.offsets.isEmpty || result.destination != nil || result.teach != nil {
+        if !result.offsets.isEmpty || result.destination != nil {
             await legacy.receive(result)
+        }
+        if result.teach == .more || result.teach == .advice {
+            return .init(script: nil, teachFollowUp: result.teach == .more ? .append : .replace)
         }
         return .init(script: result.value.flatMap { $0.isEmpty || $0 == #"\e"# ? nil : SakuraScript(rawValue: $0) }, references: reply.referenceValues)
     }

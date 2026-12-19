@@ -342,7 +342,7 @@ private struct UtataneRootView: View {
     @State private var diagnosticModuleCatalog: SignedModuleCatalog?
     @State private var isResolvingGhostModules = false
     @State private var shioriActive: Set<URL> = []
-    @State private var shioriInitializationResults: [URL: String] = [:]
+    @State private var shioriInitializationResults: [URL: (succeeded: Bool, report: String)] = [:]
     @State private var makotoDisabledGhostIDs: Set<URL> = []
     @StateObject private var layoutPresetStore = LayoutPresetStore()
     @State private var layoutPresetController: LayoutPresetWindowController?
@@ -385,7 +385,6 @@ private struct UtataneRootView: View {
     @State private var lastObjectName: String = ""
     @State private var httpRequests = HTTPRequestTracker()
     @State private var rssFeedFingerprints: [String: String] = [:]
-    @State private var teachHistory: [String] = []
     @State private var lastClockMinute: DateComponents?
     @State private var pendingHourTimeSignal = false
     @State private var developerVirtualTimeOffset: TimeInterval?
@@ -2359,7 +2358,6 @@ private struct UtataneRootView: View {
         siteMenuResources[ghost.id] = GhostSiteMenuResources()
         mainPresentationSession.setTitle(ghost.name)
         mainPresentationSession.setIdentifier(ghost.id.path)
-        teachHistory = []
         networkSettings.activateGhost(
             directoryName: ghost.rootDirectory.lastPathComponent,
             displayName: ghost.name
@@ -2367,7 +2365,7 @@ private struct UtataneRootView: View {
         configureDisplay()
         surfaceWindowController.setPositionContentID(ghost.id)
         balloonWindowController.setPositionContentID(ghost.id)
-        selectionStore.ghostDirectoryName = ghost.rootDirectory.lastPathComponent
+        selectionStore.rememberGhost(ghost.rootDirectory)
 
         var awaitsPresentation = false
         defer {
@@ -2902,24 +2900,13 @@ private struct UtataneRootView: View {
             }
             scriptPlayer.onTeachBox = { initialValue in
                 guard let activeSession = session else { return nil }
-                _ = try? await activeSession.handle(event: SHIORIEventFactory.teachStart)
-                let autocomplete = try? await activeSession.handle(event: .shiori(
-                    id: "inputbox.autocomplete",
-                    references: [0: "teachbox"]
-                ))
-                guard let value = await textInputWindowController.showPrompt(
-                    title: String(localized: "文字を入力"),
+                return await textInputWindowController.showTeachBox(
                     initialValue: initialValue,
-                    autocompleteValues: TextInputWindowController.autocompleteValues(
-                        from: autocomplete?.rawValue
-                    ),
-                    actionTitle: String(localized: "OK"),
-                    appearance: textInputAppearance(style: .teach)
-                ) else {
-                    return try? await activeSession.handle(event: SHIORIEventFactory.teachInputCancel)
+                    appearance: textInputAppearance(style: .teach),
+                    isActive: { session === activeSession }
+                ) { event in
+                    try await activeSession.response(for: event)
                 }
-                teachHistory.append(value)
-                return try? await activeSession.handle(event: SHIORIEventFactory.teach(history: teachHistory))
             }
             scriptPlayer.onHTTP = { request in
                 guard let owner = session else { return nil }
@@ -3208,10 +3195,10 @@ private struct UtataneRootView: View {
             } else {
                 shioriActive.remove(ghost.id)
             }
-            shioriInitializationResults[ghost.id] = "\(Date().formatted()): OK — \(String(reflecting: type(of: base)))"
+            shioriInitializationResults[ghost.id] = (true, "\(Date().formatted()): OK — \(String(reflecting: type(of: base)))")
         } catch {
             shioriActive.remove(ghost.id)
-            shioriInitializationResults[ghost.id] = "\(Date().formatted()): FAILED — \(error.localizedDescription)"
+            shioriInitializationResults[ghost.id] = (false, "\(Date().formatted()): FAILED — \(error.localizedDescription)")
             throw error
         }
         return base
@@ -3246,13 +3233,11 @@ private struct UtataneRootView: View {
         }
         switch networkSettings.startupBehavior {
         case .restore:
-            let restoredGhost = model.ghosts.first {
-                $0.rootDirectory.lastPathComponent == selectionStore.ghostDirectoryName
-            }
-            selectedGhostID = selectedGhostID ?? restoredGhost?.id ?? model.ghosts.first?.id
+            let previous = selectionStore.previousGhost(in: model.ghosts.map(\.id))
+            selectedGhostID = selectedGhostID ?? previous ?? model.ghosts.first?.id
         case .choose:
             if !model.ghosts.isEmpty {
-                showGhostPicker(requiresSelection: true)
+                showGhostPicker(requiresSelection: true, startup: true)
             }
         case .random:
             selectedGhostID = ghostsAllowedForAutomaticSwitching(in: model.ghosts).randomElement()?.id
@@ -3283,15 +3268,6 @@ private struct UtataneRootView: View {
             let runtime = calledGhosts[ghostID]
             guard currentGhost?.id == ghostID || runtime != nil else { return }
             (runtime?.player ?? scriptPlayer).applyLegacyBalloonOffsets(result.offsets)
-            if let teach = result.teach, teach != .more {
-                if let runtime {
-                    runtime.finishLegacyTeach(retry: teach == .advice)
-                } else if teach == .advice {
-                    _ = teachHistory.popLast()
-                } else {
-                    teachHistory.removeAll()
-                }
-            }
             let incoming = ExternalSHIORIPersonalityEngine.LegacyContext.conversation
             if let target = result.destination, !target.isEmpty, let age = result.age,
                age > (incoming?.age ?? -1),
@@ -4971,11 +4947,16 @@ private struct UtataneRootView: View {
         )
     }
 
-    private func showGhostPicker(requiresSelection: Bool = false) {
+    private func showGhostPicker(requiresSelection: Bool = false, startup: Bool = false) {
+        var entries = model.ghosts.map { ContentPickerWindowController.Entry(id: $0.id, name: $0.name) }
+        let previous = startup ? selectionStore.previousGhost(in: entries.map(\.id)) : nil
+        if startup {
+            entries = ContentPickerWindowController.startupEntries(entries, previous: previous)
+        }
         contentPickerController.show(
             title: String(localized: "ゴーストを選択"),
-            entries: model.ghosts.map { .init(id: $0.id, name: $0.name) },
-            selectedID: currentGhost?.id ?? selectedGhostID,
+            entries: entries,
+            selectedID: previous ?? currentGhost?.id ?? selectedGhostID,
             actionTitle: String(localized: "切り替え"),
             allowsCancel: !requiresSelection
         ) { id in
@@ -5955,23 +5936,32 @@ private struct UtataneRootView: View {
                     [other?(), prefix + RishuSession.diagnostic(directory: master)].compactMap(\.self).joined(separator: "\n")
                 }
             }
+            var guidance = [String]()
+            let requirements = ghostModuleDiagnosticReport(for: ghost, library: module, guidance: &guidance)
+            if !selectionError.isEmpty {
+                guidance.insert(String(localized: "保存した栞の設定を読み取れません。「自動選択に戻す」で設定を解除できます。"), at: 0)
+            }
+            if guidance.isEmpty, shioriInitializationResults[ghost.id]?.succeeded == false {
+                guidance.append(String(localized: "前回の読み込みに失敗しました。下のエラーと選択先を確認し、修正後に「SHIORIを再読み込み」を押してください。"))
+            }
             return SHIORIDiagnosticTarget(
                 id: ghost.id.path, name: ghost.name, selectedFilename: ghost.shioriFilename,
                 macOSOverride: ghost.shioriMacOSFilename, moduleURL: module,
-                runtimeResult: selectionError + (shioriInitializationResults[ghost.id] ?? "No startup attempt in this app session."),
+                runtimeResult: selectionError + (shioriInitializationResults[ghost.id]?.report ?? "No startup attempt in this app session."),
                 selectionPath: userSelection?.modulePath, selectionKind: userSelection?.kind?.rawValue,
                 availableModules: choices, kindIDs: ConventionalShioriKind.allCases.map(\.rawValue),
-                moduleRequirementsReport: ghostModuleDiagnosticReport(for: ghost, library: module),
+                moduleRequirementsReport: requirements, guidance: guidance,
                 additionalInspection: additionalInspection
             )
         }
     }
 
-    private func ghostModuleDiagnosticReport(for ghost: InstalledGhost, library: URL?) -> String {
+    private func ghostModuleDiagnosticReport(for ghost: InstalledGhost, library: URL?, guidance: inout [String]) -> String {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Utatane")
         let master = ghost.rootDirectory.appending(path: "ghost/master")
         var lines = ["SHIORI / SAORI requirements:"]
         if let message = ghost.legacyDiagnostic {
+            guidance.append(String(localized: "旧形式の可能性があります。元のNARを検査してください。SHIORI/1.xは判別のみです。"))
             lines.append(message)
         }
         do { _ = try GhostModuleDeclaration.read(from: master) }
@@ -5980,9 +5970,18 @@ private struct UtataneRootView: View {
         let pending = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: support, catalog: diagnosticModuleCatalog)
             .filter { !hasSelection || $0.kind.lowercased() != "shiori" }
         let plan = diagnosticModuleCatalog.map { ModuleInstallPlan(moduleIDs: pending.map(\.id), catalog: $0, inventory: .init(applicationSupportURL: support), requiredKinds: Dictionary(pending.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })) }
+        if let plan, !plan.moduleIDs.isEmpty {
+            guidance.append(String(localized: "モジュールカタログで導入後、ゴーストを再読み込みしてください。") + " " + plan.moduleIDs.joined(separator: ", "))
+        }
+        if !pending.isEmpty, plan == nil {
+            guidance.append(String(localized: "不足候補があります。「再診断」でカタログの掲載状況を確認してください。"))
+        }
         for requirement in pending {
             let resolution = plan?.moduleIDs.contains(requirement.id) == true ? String(localized: "まとめて導入できる")
                 : moduleRequirementReason(plan?.unavailable.first { $0.id == requirement.id }?.reason)
+            if let plan, !plan.moduleIDs.contains(requirement.id) {
+                guidance.append(requirement.displayName + " — " + resolution + " " + String(localized: "配布元の導入手順を確認してください。"))
+            }
             let wine = requirement.sourceDLLURL.flatMap { ContentRoot.windowsDLLConfiguration(for: $0) } == nil ? "" : " / Wine configured"
             lines.append("\(requirement.kind) \(requirement.displayName): \(resolution)\(wine)")
             if let source = requirement.sourceDLLURL {

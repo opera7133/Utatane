@@ -17,7 +17,23 @@ public final class ContentSelectionStore {
 
     public var ghostDirectoryName: String? {
         get { defaults.string(forKey: "\(namespace).ghost") }
-        set { defaults.set(newValue, forKey: "\(namespace).ghost") }
+        set {
+            defaults.set(newValue, forKey: "\(namespace).ghost")
+            defaults.removeObject(forKey: "\(namespace).ghostPath")
+        }
+    }
+
+    public func rememberGhost(_ directory: URL) {
+        ghostDirectoryName = directory.lastPathComponent
+        defaults.set(directory.standardizedFileURL.path, forKey: "\(namespace).ghostPath")
+    }
+
+    public func previousGhost(in directories: [URL]) -> URL? {
+        if let path = defaults.string(forKey: "\(namespace).ghostPath") {
+            return directories.first { $0.standardizedFileURL.path == path }
+        }
+        let matches = directories.filter { $0.lastPathComponent == ghostDirectoryName }
+        return matches.count == 1 ? matches.first : nil
     }
 
     public func shellDirectoryName(for ghostID: URL) -> String? {

@@ -54,6 +54,9 @@ public actor POSIXShioriPersonalityEngine: PersonalityEngine {
             context.mouseButton = mouseEvent.button
         }
         let response = try session.request(adapter.request(for: event, context: context))
+        if let followUp = PersonalityResponse.teachResponse(for: event, status: response.statusCode) {
+            return followUp
+        }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw POSIXShioriError.requestFailed
         }

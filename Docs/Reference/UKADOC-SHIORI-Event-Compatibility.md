@@ -5,7 +5,7 @@
 基準: [SHIORI Eventリスト](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html)
 
 UKADOC掲載イベント数: 311
-調査結果: ✅ 255 / 🟡 47 / ❌ 2 / ➖ 7
+調査結果: ✅ 256 / 🟡 46 / ❌ 2 / ➖ 7
 
 ## 判定
 
@@ -59,7 +59,7 @@ UKADOC掲載イベント数: 311
 | --- | --- | --- |
 | [`OnTeachStart`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeachStart) | ✅ | TeachBoxを表示する直前にReferenceなしで通知 |
 | [`OnTeachInputCancel`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeachInputCancel) | ✅ | TeachBoxをキャンセルまたは閉じた時に空のReference0とReference1=cancelを通知 |
-| [`OnTeach`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeach) | 🟡 | 同一ゴーストセッション中の入力履歴をReference0から順に通知。[311・312応答](https://github.com/ukatech/ukadoc-spec/blob/main/spec/shiori3/response.md)による入力ボックスの自動再表示は未対応 |
+| [`OnTeach`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnTeach) | ✅ | 一連の入力をReference0から順に通知。[311応答](https://ssp.shillest.net/ukadoc/manual/spec_shiori3.html)では履歴を保持し、312応答では直前の入力を破棄して再入力。どちらも入力欄を開き直します。SHIORI/2.4以降のTEACHでは先頭をWord、続きはReference0〜7に格納 |
 | [`OnCommunicate`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnCommunicate) | ✅ | 他ゴースト連携と入力Boxの両経路で送信元をReference0、本文をReference1へ通知。入力キャンセルはOnCommunicateInputCancelとして通知 |
 | [`OnCommunicateInputCancel`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnCommunicateInputCancel) | ✅ | CommunicateBoxをキャンセルまたは閉じた時に空のReference0とReference1=cancelを通知 |
 | [`OnUserInput`](https://ssp.shillest.net/ukadoc/manual/list_shiori_event.html#OnUserInput) | ✅ | Onで始まらないInputBox IDの決定時にID・入力内容・補足・追加Referenceを通知 |

@@ -3365,6 +3365,35 @@
         }
       }
     },
+    "Windows DLLです。対応するmacOS用モジュール、設定済みのWine、または開発者向け試験ホストが必要です。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Windows DLL requires a compatible macOS module, a configured Wine installation, or the experimental developer host."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL입니다. 호환되는 macOS 모듈, 설정된 Wine 또는 개발자용 시험 호스트가 필요합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是 Windows DLL。需要兼容的 macOS 模块、已配置的 Wine 或开发者试验主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是 Windows DLL。需要相容的 macOS 模組、已設定的 Wine 或開發者試驗主機。"
+          }
+        }
+      }
+    },
     "Windows DLL互換経路" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3829,6 +3858,35 @@
         }
       }
     },
+    "shiori.macos の指定先が見つかりません。配布元の配置手順を確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file specified by shiori.macos is missing. Check the publisher’s installation instructions."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shiori.macos에 지정한 파일을 찾을 수 없습니다. 배포처의 설치 안내를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 shiori.macos 指定的文件。请查看发布者的安装说明。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 shiori.macos 指定的檔案。請查看發行者的安裝說明。"
+          }
+        }
+      }
+    },
     "「%@」にだけ適用する設定。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4260,6 +4318,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有適用於此 Mac 的模組。請查看手動安裝說明。"
+          }
+        }
+      }
+    },
+    "このMacのCPUに対応する版を選び、栞を再読み込みしてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a build compatible with this Mac’s CPU, then reload SHIORI."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 CPU에 맞는 버전을 선택하고 SHIORI를 다시 불러오세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择兼容这台 Mac CPU 的版本，然后重新加载 SHIORI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇相容這台 Mac CPU 的版本，然後重新載入 SHIORI。"
           }
         }
       }
@@ -8904,6 +8991,35 @@
         }
       }
     },
+    "モジュールカタログで導入後、ゴーストを再読み込みしてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install these modules from the catalog, then reload the ghost."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모듈 카탈로그에서 설치한 뒤 고스트를 다시 불러오세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请从模块目录安装以下模块，然后重新加载幽灵。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請從模組目錄安裝以下模組，然後重新載入幽靈。"
+          }
+        }
+      }
+    },
     "モジュールカタログを利用できない" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9832,6 +9948,35 @@
         }
       }
     },
+    "不足候補があります。「再診断」でカタログの掲載状況を確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some modules may be missing. Run diagnostics again to check the catalog."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누락된 모듈이 있을 수 있습니다. 다시 진단하여 카탈로그를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能缺少模块。请重新诊断以检查目录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能缺少模組。請重新診斷以檢查目錄。"
+          }
+        }
+      }
+    },
     "両スコープへ行数・桁数、リンク、番号、SSTPマーカー、スクロール矢印を確認するための内容を表示する。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10437,6 +10582,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚無儲存的預設。"
+          }
+        }
+      }
+    },
+    "保存した栞の設定を読み取れません。「自動選択に戻す」で設定を解除できます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved SHIORI selection is unreadable. Choose Reset to Automatic to clear it."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 SHIORI 설정을 읽을 수 없습니다. ‘자동 선택으로 돌아가기’로 초기화하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的 SHIORI 设置。选择“恢复自动选择”清除设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的 SHIORI 設定。選取「恢復自動選擇」即可清除設定。"
           }
         }
       }
@@ -11655,6 +11829,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次使用的Ghost"
+          }
+        }
+      }
+    },
+    "前回の読み込みに失敗しました。下のエラーと選択先を確認し、修正後に「SHIORIを再読み込み」を押してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last load failed. Check the error and selected file below, then reload SHIORI after correcting the problem."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직전 로드에 실패했습니다. 아래 오류와 선택한 파일을 확인하고 수정 후 SHIORI를 다시 불러오세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次加载失败。请检查下方的错误和所选文件，修正后重新加载 SHIORI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次載入失敗。請檢查下方的錯誤及所選檔案，修正後重新載入 SHIORI。"
+          }
+        }
+      }
+    },
+    "前回起動" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last opened"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지난번 실행"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次启动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次啟動"
           }
         }
       }
@@ -13544,6 +13776,35 @@
         }
       }
     },
+    "手動選択したファイルが見つかりません。選び直すか「自動選択に戻す」を押してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The manually selected file is missing. Select another file or reset to automatic selection."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 선택한 파일을 찾을 수 없습니다. 다시 선택하거나 자동 선택으로 돌아가세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到手动选择的文件。请重新选择或恢复自动选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到手動選擇的檔案。請重新選擇或恢復自動選擇。"
+          }
+        }
+      }
+    },
     "接続中" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14062,6 +14323,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日語"
+          }
+        }
+      }
+    },
+    "旧形式の可能性があります。元のNARを検査してください。SHIORI/1.xは判別のみです。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This ghost may use a legacy format. Check the original NAR. SHIORI/1.x support is limited to detection."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구형 형식일 수 있습니다. 원본 NAR을 검사하세요. SHIORI/1.x는 감지만 가능합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能是旧格式。请检查原始 NAR。SHIORI/1.x 仅支持识别。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能是舊格式。請檢查原始 NAR。SHIORI/1.x 僅支援辨識。"
           }
         }
       }
@@ -14642,6 +14932,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法載入文件。"
+          }
+        }
+      }
+    },
+    "栞のファイルが見つかりません。配布元のアーカイブと導入先を確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SHIORI file is missing. Check the original archive and installation folder."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI 파일을 찾을 수 없습니다. 원본 압축 파일과 설치 폴더를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 SHIORI 文件。请检查原始压缩包及安装位置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 SHIORI 檔案。請檢查原始壓縮檔及安裝位置。"
           }
         }
       }
@@ -15947,6 +16266,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即顯示"
+          }
+        }
+      }
+    },
+    "確認すること" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to check"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인할 사항"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查事项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查事項"
           }
         }
       }
@@ -18673,6 +19021,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "發布頁面"
+          }
+        }
+      }
+    },
+    "配布元の導入手順を確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the publisher’s installation instructions."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배포처의 설치 안내를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请查看发布者的安装说明。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請查看發行者的安裝說明。"
           }
         }
       }

@@ -75,7 +75,7 @@ func `native CLDSP aligns panels updates clock and renders imported and dropped 
         let request = GhostEventShioriAdapter().request(for: event)
         let response = try await ShioriMessageParser.parseResponse(session.requestAsync(request.serialized(), propertyReader: propertyReader))
         guard var value = response.value, !value.isEmpty else { return nil }
-        // Newer dictionaries prefix even the plain-text test probes with a clear command.
+        // Newer dictionaries prefix even the plain-text test probes with a balloon continuation command.
         if id.hasPrefix("OnUtataneTest"), value.hasPrefix(#"\C"#) {
             value.removeFirst(2)
         }

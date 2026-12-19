@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import UtataneShell
 
+@Test func `padded surface uses matching mask and prefers standard name`() throws {
+    let root = try inventoryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    for file in ["surface01000.png", "surface01000.pna"] {
+        try Data().write(to: root.appending(path: file))
+    }
+    let loader = ShellLoader()
+    #expect(try loader.load(from: root).surfaces.keys.sorted() == [1000])
+    let asset = try loader.loadSurface(id: 1000, from: root)
+    #expect(asset.id == 1000)
+    #expect(asset.imageURL.lastPathComponent == "surface01000.png")
+    #expect(asset.alphaMaskURL?.lastPathComponent == "surface01000.pna")
+    try Data().write(to: root.appending(path: "surface1000.png"))
+    #expect(try loader.loadSurface(id: 1000, from: root).imageURL.lastPathComponent == "surface1000.png")
+}
+
 private func inventoryDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

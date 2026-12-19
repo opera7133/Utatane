@@ -3495,6 +3495,9 @@ private final class CharacterSurfaceController {
             }
         }
         guard let result else {
+            if let first = elements.first {
+                throw ShellError.missingElement(filename: first.filename, directory: shell.directory)
+            }
             throw ShellError.missingSurface(id: -1, directory: shell.directory)
         }
         return expands ? result : SurfaceImageCanvas(image: result.croppedFromZero(loader: imageLoader))
@@ -3574,12 +3577,18 @@ private final class CharacterSurfaceController {
                 } else {
                     continue
                 }
-                let overlay = try renderLayerCanvas(
-                    surfaceID: pattern.surfaceID,
-                    shell: shell,
-                    visited: visited,
-                    ignoresTransparency: method == "asis", expands: expands
-                )
+                let overlay: SurfaceImageCanvas
+                do {
+                    overlay = try renderLayerCanvas(
+                        surfaceID: pattern.surfaceID,
+                        shell: shell,
+                        visited: visited,
+                        ignoresTransparency: method == "asis", expands: expands
+                    )
+                } catch ShellError.missingElement where method != "base" {
+                    // An optional layer can itself be composed entirely of missing parts.
+                    continue
+                }
                 if method == "base", index == 0, !isBackground {
                     result = overlay
                     continue

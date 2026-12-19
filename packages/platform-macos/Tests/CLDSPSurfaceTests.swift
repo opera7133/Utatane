@@ -103,7 +103,8 @@ func `local CLDSP EQ controls redraw through SHIORI and SakuraScript`() async th
     }
     let result = try response(.shiori(id: "OnUtataneEQState", references: [:]))
     let state = try #require(result)
-    #expect(state.rawValue == "1|1|2")
+    // Some dictionaries prepend the balloon continuation command to probe results.
+    #expect(state.rawValue.trimmingPrefix(#"\C"#) == "1|1|2")
     let rendered = try #require(controller.renderedImage(for: 1)?.tiffRepresentation)
     let pixels = try #require(NSBitmapImageRep(data: rendered))
     // The EQ title replaces the spectrum title. Require new visible pixels,

@@ -48,15 +48,6 @@ final class CalledGhostRuntime {
     private var weatherTask: Task<Void, Never>?
     private var sntpCoordinator: SNTPEventCoordinator?
     private let httpRequests = HTTPRequestTracker()
-    private var teachHistory: [String] = []
-    func finishLegacyTeach(retry: Bool) {
-        if retry {
-            _ = teachHistory.popLast()
-        } else {
-            teachHistory.removeAll()
-        }
-    }
-
     private var pendingHourTimeSignal = false
     private let periodicEventRunner = CoalescingTaskRunner()
     private let mouseEventCoordinator = MouseEventResponseCoordinator()
@@ -1395,24 +1386,13 @@ final class CalledGhostRuntime {
         }
         player.onTeachBox = { [weak self] initialValue in
             guard let self else { return nil }
-            _ = try? await eventDelivery.handle(event: SHIORIEventFactory.teachStart)
-            let autocomplete = try? await eventDelivery.handle(event: .shiori(
-                id: "inputbox.autocomplete",
-                references: [0: "teachbox"]
-            ))
-            guard let value = await textInputWindowController.showPrompt(
-                title: String(localized: "文字を入力"),
+            return await textInputWindowController.showTeachBox(
                 initialValue: initialValue,
-                autocompleteValues: TextInputWindowController.autocompleteValues(
-                    from: autocomplete?.rawValue
-                ),
-                actionTitle: String(localized: "OK"),
-                appearance: textInputAppearance(style: .teach)
-            ) else {
-                return try? await eventDelivery.handle(event: SHIORIEventFactory.teachInputCancel)
+                appearance: textInputAppearance(style: .teach),
+                isActive: { !self.isStopping && !self.isCached }
+            ) { event in
+                try await eventDelivery.response(for: event)
             }
-            teachHistory.append(value)
-            return try? await eventDelivery.handle(event: SHIORIEventFactory.teach(history: teachHistory))
         }
         player.onOtherGhostTalk = { [weak self] target, script in
             self?.onOtherGhostTalk?(target, script)

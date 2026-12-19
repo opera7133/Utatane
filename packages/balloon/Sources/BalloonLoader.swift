@@ -362,6 +362,13 @@ public struct BalloonLoader: Sendable {
         return imageURL(filename: filename, suffix: "", in: balloon.directory)
     }
 
+    /// Keep the speaker and direction when a script requests a style missing from the selected balloon.
+    public func displayStyle(_ style: Int, speaker: BalloonSpeaker, in balloon: BalloonDefinition) -> Int {
+        guard style >= 2, (try? imageURL(speaker: speaker, style: style, in: balloon)) == nil else { return style }
+        let standard = style % 2
+        return (try? imageURL(speaker: speaker, style: standard, in: balloon)) == nil ? style : standard
+    }
+
     public func imageURL(
         speaker: BalloonSpeaker,
         style: Int = 0,

@@ -73,3 +73,28 @@ private func balloon(_ directoryName: String) -> BalloonDefinition {
         fontColor: BalloonColor(red: 0, green: 0, blue: 0)
     )
 }
+
+@MainActor
+@Test func `startup picker prefers exact previous path and shares explorer favorites`() throws {
+    let suite = "Startup." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = ContentSelectionStore(defaults: defaults)
+    let paths = ["A/ria", "B/other", "B/ria", "C/ghost"].map { URL(filePath: "/tmp/" + $0, directoryHint: .isDirectory) }
+    store.ghostDirectoryName = "ria"
+    #expect(store.previousGhost(in: paths) == nil)
+    #expect(store.previousGhost(in: Array(paths.prefix(2))) == paths[0])
+    store.rememberGhost(paths[2])
+    let previous = store.previousGhost(in: paths)
+    #expect(previous == paths[2])
+    #expect(store.previousGhost(in: Array(paths.prefix(2))) == nil)
+    let model = ContentExplorerModel(defaults: defaults)
+    for index in [2, 3] {
+        model.toggleFavorite(.init(kind: .ghost, name: "test", directory: paths[index]))
+    }
+    let rows = ContentPickerWindowController.startupEntries(paths.map { .init(id: $0, name: $0.lastPathComponent) }, previous: previous, defaults: defaults)
+    #expect(rows.map(\.id) == [paths[2], paths[3], paths[0], paths[1]])
+    #expect(rows.first?.isPrevious == true && rows.first?.isFavorite == true)
+    #expect(rows[0].detail == paths[2].path && rows[2].detail == paths[0].path)
+    #expect(rows[1].detail == nil)
+}
