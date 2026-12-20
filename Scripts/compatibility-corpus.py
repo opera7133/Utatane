@@ -130,7 +130,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog", type=Path, default=Path("../utatane-modules/catalog/modules"))
     parser.add_argument("--validator", type=Path, default=Path("packages/.build/debug/utatane-validate"))
-    parser.add_argument("--output", type=Path, default=Path("Docs/Support/Corpus.md"))
+    parser.add_argument("--output", type=Path, default=Path("Internal-Docs/Corpus.md"))
     args = parser.parse_args()
     modules = (json.loads(args.catalog.read_text())["modules"] if args.catalog.is_file()
                else [json.loads(p.read_text()) for p in args.catalog.glob("*.json")])
@@ -152,4 +152,5 @@ if __name__ == "__main__":
         catalog_info = f"--catalog {args.catalog.name} / SHA-256 {hashlib.sha256(args.catalog.read_bytes()).hexdigest()}"
     else:
         catalog_info = f"--catalog {args.catalog if not args.catalog.is_absolute() else args.catalog.name} / utatane-modules {catalog_revision}"
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render(rows, catalog, validator_info, catalog_info))

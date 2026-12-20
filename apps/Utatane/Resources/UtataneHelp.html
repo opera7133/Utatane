@@ -646,7 +646,7 @@ pre code { padding: 0; }
 <p>YAYA・里々などのmacOS用SHIORIはモジュールカタログから導入できます。起動できない場合は「SHIORI読み込み診断」で、選択先のファイル、CPUの種類、直近の読み込み結果を見てください。</p>
 <p>SAORIはmacOS用の互換モジュールがあるものは共通導入して使えます。Windows DLLを使う機能は、互換モジュールが無ければWineなどの設定が必要です。どちらでも用意できないSAORIに依存する機能は動きません。</p>
 <p>選択方法、対応モジュール、必要な版は<a href="#support-engines">SHIORI・SAORIの利用</a>へ。YAYA 6から5へ戻す場合は、同ページの保存データの復元手順を先に読んでください。順序を間違えると保存内容が崩れます。</p>
-<p>対応していない互換SAORIもあります。houchi、string、cpuusage、hanayuは現時点で未対応です。mciaudioは試験版が用意されていますが、安定版カタログへの掲載前なので、カタログからの導入はまだできません。</p>
+<p>音声再生に使う <code>mciaudio</code> は、モジュールカタログから試験版を導入できます。houchi、string、cpuusage、hanayuは現時点で未対応です。</p>
 <h3 id="support-ghosts-表示操作の対応範囲">表示・操作の対応範囲</h3>
 <p>SakuraScriptの命令、SHIORIイベント、シェルの定義ごとの対応と制約は、次の表にあります。</p>
 <ul>
@@ -745,6 +745,11 @@ pre code { padding: 0; }
 <td><code>httpc</code></td>
 <td>HTTPの取得・保存・文字列抽出・非同期通知</td>
 <td>ダウンロード32MB、文字列結果はUTF-8で2MBまで</td>
+</tr>
+<tr>
+<td><code>mciaudio</code>（試験版）</td>
+<td>音声の読み込み・再生・ループ・停止</td>
+<td><code>mciaudior</code>と共通の再生処理を使用。原版との戻り値や再生状態の一致は未確認</td>
 </tr>
 <tr>
 <td><code>PlayWavSound</code></td>

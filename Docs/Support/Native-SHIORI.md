@@ -72,6 +72,7 @@ YAYAは6系が既定です。`yaya.dll`・`aya.dll`・`aya5.dll`のバージョ�
 | `textcopy` / `textcopy2` | 第1引数をコピー。第2引数が数値で非ゼロなら元の文字列を返す | 第3引数があれば、その区切りをコピー先で改行へ置換 |
 | `saori-ip` | `GetLocalIP`・`GetLocalHostname` | `GetInternetIP`は非対応。ローカルIPは有効な非ループバックIPv4の先頭で、複数NICではWindowsと選択が異なる場合あり |
 | `httpc` | HTTPの取得・保存・文字列抽出・非同期通知 | ダウンロード32MB、文字列結果はUTF-8で2MBまで |
+| `mciaudio`（試験版） | 音声の読み込み・再生・ループ・停止 | `mciaudior`と共通の再生処理を使用。原版との戻り値や再生状態の一致は未確認 |
 | `PlayWavSound` | WAVE効果音の再生 | 一部のWindowsシステム音名をmacOSの音へ対応付け |
 | `totp_saori` | HMAC-SHA1のワンタイムコード | 引数・鍵の形式・桁数等の制限はModulesの資料へ |
 | `XPath` | XML文書管理・XPathによる取得 | DTD・外部実体は非対応。文書・結果・計算量に上限あり |
