@@ -1,13 +1,17 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import navigation from "../Docs/navigation.json" with { type: "json" };
-import { origin, base, repositoryURL } from "./src/site.mjs";
+import { origin, base, repositoryURL, sitePath } from "./src/site.mjs";
 
 export default defineConfig({
   site: origin,
   base: base ? `/${base}` : "/",
   outDir: `./dist/${base ? `${base}/` : ""}`,
   trailingSlash: "ignore",
+  // Replace the old report on hosts that keep previously deployed files.
+  redirects: {
+    "/docs/support/corpus/": sitePath("docs/support/ghosts/"),
+  },
   integrations: [
     starlight({
       title: "Utatane Docs",

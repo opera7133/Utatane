@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { root, pages } from './content.mjs';
-import { origin, base, siteURL } from '../src/site.mjs';
+import { origin, base, sitePath, siteURL } from '../src/site.mjs';
 import { locales, localeCodes, localePath } from '../src/i18n.mjs';
 
 const output = path.join(root, 'website/dist');
@@ -54,6 +54,10 @@ assert.equal([...help.matchAll(/class="chapter"/g)].length, pages.filter(page =>
 assert.ok(!/<(?:script|link|img)[^>]+(?:src|href)="https?:\/\//.test(help), 'Offline help loads remote resources');
 assert.ok(!/fetch\(|import\(/.test(help), 'Offline help requires module or network loading');
 const sitemap = readFileSync(path.join(output, 'sitemap.xml'), 'utf8');
+const oldReport = readFileSync(path.join(output, base, 'docs/support/corpus/index.html'), 'utf8');
+assert.ok(oldReport.includes(`content="0;url=${sitePath('docs/support/ghosts/')}"`), 'Old report must redirect within the site base');
+assert.ok(oldReport.includes('content="noindex"'));
+assert.ok(!sitemap.includes('/docs/support/corpus/'));
 for (const page of pages) assert.ok(sitemap.includes(siteURL(`docs/${page.slug}/`)), `Page missing from sitemap: ${page.slug}`);
 const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 for (const code of localeCodes) {
