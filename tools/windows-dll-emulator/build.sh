@@ -12,6 +12,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/utatane-dll.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 version=2.1.4
 digest=ea8863f095a0136388694e5a6063afd9bb7650e30243dd6251af59c5ce5601f4
+# SHA-256 of the uncompressed source-only ustar, independent of gzip version.
+bundled_digest=2685945ffda09d8645801f365cf29f2cf07d561167ddbb97fa6a076f83be77ca
 source_dir="$work/unicorn-$version"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 command -v cmake >/dev/null || { echo "CMake is required" >&2; exit 1; }
@@ -23,13 +25,24 @@ elif [[ -f "$cache/$digest.tgz" ]]; then
 else
     curl -fsSL --retry 2 "https://codeload.github.com/unicorn-engine/unicorn/tar.gz/refs/tags/$version" -o "$work/source.tgz"
 fi
-(cd "$work" && printf '%s  source.tgz\n' "$digest" | shasum -a 256 -c -)
-mkdir -p "$cache"
-if [[ ! -f "$cache/$digest.tgz" ]]; then
-    cp "$work/source.tgz" "$cache/$digest.$$.tmp"
-    mv "$cache/$digest.$$.tmp" "$cache/$digest.tgz"
+if [[ $(shasum -a 256 "$work/source.tgz" | cut -d' ' -f1) == "$digest" ]]; then
+    mkdir -p "$cache"
+    if [[ ! -f "$cache/$digest.tgz" ]]; then
+        cp "$work/source.tgz" "$cache/$digest.$$.tmp"
+        mv "$cache/$digest.$$.tmp" "$cache/$digest.tgz"
+    fi
+    # Omit the upstream prebuilt Mach-O regression test, retaining x86_vex.c.
+    /usr/bin/tar -b 1 --format ustar --exclude "unicorn-$version/tests/regress/x86_vex" \
+        -cf "$work/source.tar" "@$work/source.tgz"
+elif [[ -n "${UNICORN_SOURCE_ARCHIVE:-}" ]]; then
+    # The copy shipped with the app is also an offline build input.
+    gzip -dc "$work/source.tgz" > "$work/source.tar"
+else
+    echo "Unicorn source checksum mismatch" >&2
+    exit 1
 fi
-tar -xzf "$work/source.tgz" -C "$work"
+(cd "$work" && printf '%s  source.tar\n' "$bundled_digest" | shasum -a 256 -c -)
+tar -xf "$work/source.tar" -C "$work"
 export MACOSX_DEPLOYMENT_TARGET=14.0
 slices=()
 for arch in "$@"; do
@@ -61,7 +74,7 @@ if [[ -n "$contents" ]]; then
     # Ship the exact corresponding sources, build scripts and notices with every copy.
     cp "$source_dir"/{COPYING,COPYING.LGPL2,COPYING_GLIB,AUTHORS.TXT,CREDITS.TXT} "$resources/"
     cp README.md "$resources/"
-    cp "$work/source.tgz" "$resources/unicorn-$version.tar.gz"
+    gzip -nc "$work/source.tar" > "$resources/unicorn-$version.tar.gz"
     COPYFILE_DISABLE=1 tar -czf "$resources/host.tar.gz" Sources Tests README.md build.sh test.sh WindowsDLLHost.entitlements -C ../.. LICENSE
 else
     destination=../../.generated-hosts

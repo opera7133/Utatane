@@ -10,7 +10,7 @@ Wine なしで、明示的に許可した x86・x64 Windows DLL を別プロセ�
 
 配布アプリには両CPU向けのホストを同梱。ゴーストの起動時に「Windows版を許可して使う」を選ぶと、場所・SHA-256・用途を記録する。設定の「SHIORI」で次回以降の許可を取り消せる。
 
-ホストの実行ファイルはUnicornと静的にリンクし、GPL v2の条件で配布する。ライセンス、依存元のアーカイブ、ホストのソースとビルドスクリプトはアプリの `Contents/Resources/WindowsDLLHost` に収録する。ビルド時のJIT権限はホストに限定する。
+ホストの実行ファイルはUnicornと静的にリンクし、GPL v2の条件で配布する。ライセンス、Unicornのソース、ホストのソースとビルドスクリプトはアプリの `Contents/Resources/WindowsDLLHost` に収録する。ビルド時のJIT権限はホストに限定する。
 
 ## 開発用にホストを差し替える
 
@@ -23,7 +23,7 @@ mise run build-native-dll-host
 export UTATANE_WINDOWS_DLL_NATIVE_HOST="$PWD/.generated-hosts/utatane-windows-dll-host"
 ```
 
-ビルドは Unicorn のソースを取得して SHA-256 を照合し、x86 系のエミュレーターだけを静的にリンクする。取得済みの同じアーカイブを使う場合は `UNICORN_SOURCE_ARCHIVE` に絶対パスを指定する。Unicorn のライセンスは [COPYING](https://github.com/unicorn-engine/unicorn/blob/2.1.4/COPYING) を参照。
+ビルドは Unicorn のソースを取得して SHA-256 を照合し、x86 系のエミュレーターだけを静的にリンクする。上流のアーカイブから事前ビルド済みのテスト実行ファイル `tests/regress/x86_vex` だけを除き、対応する `x86_vex.c` を含むソース一式をビルドと配布に使う。オフラインでは `UNICORN_SOURCE_ARCHIVE` に上流のアーカイブまたはアプリ内の `unicorn-2.1.4.tar.gz` の絶対パスを指定する。Unicorn のライセンスは [COPYING](https://github.com/unicorn-engine/unicorn/blob/2.1.4/COPYING) を参照。
 
 信頼する DLL の実パス（シンボリックリンク解決後の絶対パス）と小文字の SHA-256 を、配布物と分けた JSON に登録する。値は `shasum -a 256 /path/to/module.dll` で確認できる。栞と SAORI 用に別々のファイルを使い、試す側だけ指定できる。
 
