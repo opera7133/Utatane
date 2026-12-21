@@ -1,0 +1,55 @@
+import AppKit
+import SwiftUI
+import UtataneWindowsShiori
+
+struct WindowsDLLApprovalView: View {
+    let grants: [WindowsDLLApproval]
+
+    static func configure(_ alert: NSAlert, grants: [WindowsDLLApproval]) {
+        alert.messageText = grants.count == 1
+            ? String(localized: "Windows版DLLを実行しますか？")
+            : String(localized: "\(grants.count)件のWindows版DLLを実行しますか？")
+        alert.informativeText = String(localized: "配布元と内容を信頼できる場合だけ許可してください。")
+        let view = NSHostingView(rootView: WindowsDLLApprovalView(grants: grants))
+        view.setFrameSize(view.fittingSize)
+        alert.accessoryView = view
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Keep the warnings in view even when several ghosts need approval.
+            ViewThatFits(in: .vertical) {
+                files
+                ScrollView { files }
+            }
+            .frame(maxHeight: 112)
+            .padding(10)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+
+            Label("あなたと同じ権限で動作（OSのサンドボックスなし）", systemImage: "exclamationmark.shield")
+            Label("DLLのみハッシュ照合し、変更時に再確認します。\n辞書・スクリプトは照合対象外です。", systemImage: "doc.text.magnifyingglass")
+            Label("許可は設定の「SHIORI」でいつでも取り消せます。", systemImage: "gearshape")
+        }
+        .font(.callout)
+        .frame(width: 336, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var files: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(grants.indices, id: \.self) { index in
+                let grant = grants[index]
+                let relative = grant.path.components(separatedBy: "/ghost/master/").last ?? grant.path
+                if index > 0 {
+                    Divider()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: grant.ghostName).fontWeight(.semibold)
+                    Text(verbatim: "\(grant.role.rawValue) · \(relative)").textSelection(.enabled)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}

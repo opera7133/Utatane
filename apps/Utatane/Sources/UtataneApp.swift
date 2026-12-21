@@ -8947,27 +8947,22 @@ private struct UtataneRootView: View {
             // Build grants per file before catalog IDs are coalesced across ghosts.
             let grants = ContentRoot.windowsDLLCandidates(ghosts, explicit: explicitlySelected,
                                                           scanner: scanner, support: supportURL, catalog: catalog)
-            var lines = pending.map { requirement in
-                let reason = downloadable.contains(requirement.id)
-                    ? String(localized: "まとめて導入できる")
-                    : moduleRequirementReason(plan?.unavailable.first { $0.id == requirement.id }?.reason)
-                return "\(requirement.kind): \(requirement.displayName) — \(reason)"
-            }
-            if let fetchFailure, grants.isEmpty {
-                lines.append(fetchFailure)
-            }
             let alert = NSAlert()
             if grants.isEmpty {
                 alert.messageText = String(localized: "このゴーストに必要なモジュールがありません")
-            } else {
-                alert.messageText = String(localized: "ゴーストに付属のWindows版を使いますか？")
-                lines = grants.map {
-                    let relative = $0.path.components(separatedBy: "/ghost/master/").last ?? $0.path
-                    return "\($0.ghostName) — \($0.role.rawValue) · \(relative)"
+                var lines = pending.map { requirement in
+                    let reason = downloadable.contains(requirement.id)
+                        ? String(localized: "まとめて導入できる")
+                        : moduleRequirementReason(plan?.unavailable.first { $0.id == requirement.id }?.reason)
+                    return "\(requirement.kind): \(requirement.displayName) — \(reason)"
                 }
-                lines.insert(String(localized: "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。許可は設定の「SHIORI」でいつでも取り消せます。") + "\n", at: 0)
+                if let fetchFailure {
+                    lines.append(fetchFailure)
+                }
+                alert.informativeText = lines.joined(separator: "\n")
+            } else {
+                WindowsDLLApprovalView.configure(alert, grants: grants)
             }
-            alert.informativeText = lines.joined(separator: "\n")
             var actions: [String] = []
             func button(_ action: String, _ title: String) {
                 actions.append(action); alert.addButton(withTitle: title)

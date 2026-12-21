@@ -59,6 +59,35 @@
         }
       }
     },
+    "%lld件のWindows版DLLを実行しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run these %lld Windows DLLs?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL %lld개를 실행할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要运行这 %lld 个 Windows DLL 吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要執行這 %lld 個 Windows DLL 嗎？"
+          }
+        }
+      }
+    },
     "%lld件をインストールした" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1302,6 +1331,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CoeFont UUID"
+          }
+        }
+      }
+    },
+    "DLLのみハッシュ照合し、変更時に再確認します。\n辞書・スクリプトは照合対象外です。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only DLLs are hash-checked. Changes require your approval again. Dictionaries and scripts are excluded."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DLL만 해시를 확인하고 변경되면 다시 허용을 요청합니다. 사전과 스크립트는 확인 대상에서 제외됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只校验 DLL 的哈希值，文件变更后会再次请求授权。词典和脚本不在校验范围内。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只比對 DLL 的雜湊值，檔案變更後會再次要求授權。字典和指令碼不在比對範圍內。"
           }
         }
       }
@@ -3481,6 +3539,35 @@
         }
       }
     },
+    "Windows版DLLを実行しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run this Windows DLL?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL을 실행할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要运行这个 Windows DLL 吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要執行這個 Windows DLL 嗎？"
+          }
+        }
+      }
+    },
     "Windows版の栞が停止しました。前回の保存データは残っています。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4293,6 +4380,35 @@
         }
       }
     },
+    "あなたと同じ権限で動作（OSのサンドボックスなし）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs with your privileges, without the macOS sandbox."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 샌드박스 없이 사용자와 같은 권한으로 실행됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以你的权限运行，不受 macOS 沙盒隔离。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以你的權限執行，不受 macOS 沙盒隔離。"
+          }
+        }
+      }
+    },
     "おすすめ" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4492,35 +4608,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請選擇相容這台 Mac CPU 的版本，然後重新載入 SHIORI。"
-          }
-        }
-      }
-    },
-    "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。許可は設定の「SHIORI」でいつでも取り消せます。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The host runs with your user privileges on this Mac, without OS sandbox isolation. Only DLLs are hash-checked. Dictionaries and scripts are excluded. Allow only if you trust the source and contents. Changes to a DLL require approval again. You can revoke permission at any time in Settings under “SHIORI”."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 Mac의 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않습니다. 해시 검사는 DLL에만 적용되며 사전과 스크립트는 제외됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다. 설정의 ‘SHIORI’에서 언제든지 허용을 취소할 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程序以此 Mac 的用户权限运行，没有操作系统沙盒隔离。仅校验 DLL 的哈希值，词典和脚本不在校验范围内。请仅在信任来源和内容时允许。DLL 更改后会再次询问。你可以随时在设置的“SHIORI”中撤销授权。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "程式以此 Mac 的使用者權限執行，沒有作業系統沙盒隔離。僅驗證 DLL 的雜湊值，字典和指令碼不在驗證範圍內。請只在信任來源和內容時允許。DLL 變更後會再次詢問。你可以隨時在設定的「SHIORI」中撤銷授權。"
           }
         }
       }
@@ -6667,35 +6754,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "依類型從多個資料夾載入 Ghost 等內容。"
-          }
-        }
-      }
-    },
-    "ゴーストに付属のWindows版を使いますか？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use the Windows version included with this ghost?"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "고스트에 포함된 Windows 버전을 사용할까요?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要使用伺服角色附带的 Windows 版本吗？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要使用角色隨附的 Windows 版本嗎？"
           }
         }
       }
@@ -17923,6 +17981,35 @@
         }
       }
     },
+    "許可は設定の「SHIORI」でいつでも取り消せます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke access anytime in Settings → SHIORI."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정의 ‘SHIORI’에서 언제든지 허용을 취소할 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可随时在“设置”→“SHIORI”中撤销授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可隨時在「設定」→「SHIORI」中撤銷授權。"
+          }
+        }
+      }
+    },
     "許可を取り消す" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19543,6 +19630,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "發布頁面"
+          }
+        }
+      }
+    },
+    "配布元と内容を信頼できる場合だけ許可してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow only if you trust the source and contents."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배포처와 내용을 신뢰할 때만 허용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅当你信任来源和内容时才允许执行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在你信任來源和內容時才允許執行。"
           }
         }
       }
