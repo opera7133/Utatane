@@ -254,10 +254,14 @@ struct NativeShioriProcessTests {
         defer { fixture.remove() }
         let directory = try fixture.directory("abandoned")
         var session: NativeShioriProcessSession? = try NativeShioriProcessSession(directoryURL: directory, moduleURL: fixture.module, hostURL: fixture.host)
-        _ = try session?.request("COUNT")
+        #expect(try session?.request("COUNT").contains("Value: 1") == true)
+        weak var released = session
         session = nil
+        try #require(released == nil)
         let saved = directory.appending(path: "count.txt")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        // The host's two-second I/O deadline starts inside the utility queue.
+        // Allow for that queue to start under parallel test load.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         while (try? String(contentsOf: saved, encoding: .utf8)) != "1", ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
