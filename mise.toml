@@ -19,11 +19,11 @@ run = "swift test --package-path packages"
 
 [tasks.format]
 description = "Format Swift sources"
-run = "swiftformat apps packages tools/windows-saori-host"
+run = "swiftformat apps packages tools/windows-dll-emulator"
 
 [tasks.lint]
 description = "Check Swift formatting"
-run = "swiftformat apps packages tools/windows-saori-host --lint"
+run = "swiftformat apps packages tools/windows-dll-emulator --lint"
 
 [tasks.localization-generate]
 description = "Generate the string catalog from per-language translations"
@@ -40,7 +40,7 @@ run = "python3 Scripts/check-ukadoc-compatibility.py"
 [tasks.host-tests]
 description = "Check DLL virtual state and the macOS FMO publisher"
 run = [
-    "tools/windows-saori-host/test.sh",
+    "tools/windows-dll-emulator/test.sh",
     "python3 -I -S Scripts/test-fmo.py"
 ]
 
@@ -54,7 +54,7 @@ depends = ["host-tests", "corpus-test", "localization-check", "ukadoc-compatibil
 
 [tasks.build-native-dll-host]
 description = "Build and test the bundled Windows DLL host for this Mac"
-run = "tools/windows-saori-host/build.sh"
+run = "tools/windows-dll-emulator/build.sh"
 
 [tasks.build-hosts]
 description = "Build the Windows DLL helper binary with zig"

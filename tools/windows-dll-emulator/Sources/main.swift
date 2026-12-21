@@ -51,7 +51,7 @@ private func loadVM(_ path: String, digest: String, includeContent: Bool) throws
     let root = try VirtualFiles.openRoot(dll.deletingLastPathComponent())
     defer { close(root) }
     let vm = try VM(approved(dll.lastPathComponent, digest, relativeTo: root))
-    try vm.files.mount(root)
+    try vm.files.mount(root, shioriName: dll.lastPathComponent)
     return vm
 }
 

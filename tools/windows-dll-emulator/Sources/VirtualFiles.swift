@@ -34,6 +34,8 @@ final class VirtualFiles {
     }
 
     var entries: [String: File] = [:]
+    // Names only, for diagnosing refused loads. DLL bytes stay outside guest I/O.
+    private(set) var siblingDLLs: Set<String> = []
     private(set) var resources: [String: File] = [:]
     private(set) var folders: Set<String> = [""]
     private var created: Set<String> = []
@@ -154,7 +156,8 @@ final class VirtualFiles {
 
     /// Snapshot only regular files underneath the approved SHIORI directory.
     /// Directory descriptors pin every ancestor even if names change during the walk.
-    func mount(_ root: Int32) throws {
+    func mount(_ root: Int32, shioriName: String) throws {
+        let primary = shioriName.lowercased()
         let fd = dup(root)
         guard fd >= 0 else { throw HostError("cannot duplicate SHIORI directory descriptor") }
         var remaining = 32 << 20
@@ -184,8 +187,14 @@ final class VirtualFiles {
                     try walk(child, prefix: key + "\\")
                     continue
                 }
-                guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-                      ![".dll", ".exe", ".dylib", ".so"].contains(where: key.hasSuffix) else { continue }
+                guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+                if key.hasSuffix(".dll") {
+                    if prefix.isEmpty, key != primary {
+                        siblingDLLs.insert(key)
+                    }
+                    continue
+                }
+                guard ![".exe", ".dylib", ".so"].contains(where: key.hasSuffix) else { continue }
                 let file = openat(descriptor, name, flags)
                 guard file >= 0 else { continue }
                 let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)

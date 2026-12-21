@@ -44,7 +44,7 @@ macOS 14以降が必要です。
 
 Utatane本体は[MIT License](LICENSE)です。NAR検証にはIgor Pavlovによるpublic domainの[LZMAデコーダー](packages/content-validator-lzma/NOTICE.txt)も使っています。
 
-同梱の[Windows DLLホスト](tools/windows-saori-host/README.md)は[Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)と静的にリンクし、GPL v2の条件で配布します。ライセンス本文、著作者一覧、ソースとビルド手順はアプリ内の `Contents/Resources/WindowsDLLHost` にあります。
+同梱の[Windows DLLホスト](tools/windows-dll-emulator/README.md)は[Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)と静的にリンクし、GPL v2の条件で配布します。ライセンス本文、著作者一覧、ソースとビルド手順はアプリ内の `Contents/Resources/WindowsDLLHost` にあります。
 
 SHIORI・SAORIの配布物とライセンスは[Utatane Modules](https://github.com/opera7133/utatane-modules)で確認できます。モジュールはカタログから追加できます。
 

@@ -4496,31 +4496,31 @@
         }
       }
     },
-    "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。" : {
+    "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。許可は設定の「SHIORI」でいつでも取り消せます。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The host runs with your user privileges on this Mac, without OS sandbox isolation. Only DLLs are hash-checked. Dictionaries and scripts are excluded. Allow only if you trust the source and contents. Changes to a DLL require approval again."
+            "value" : "The host runs with your user privileges on this Mac, without OS sandbox isolation. Only DLLs are hash-checked. Dictionaries and scripts are excluded. Allow only if you trust the source and contents. Changes to a DLL require approval again. You can revoke permission at any time in Settings under “SHIORI”."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Mac의 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않습니다. 해시 검사는 DLL에만 적용되며 사전과 스크립트는 제외됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다."
+            "value" : "이 Mac의 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않습니다. 해시 검사는 DLL에만 적용되며 사전과 스크립트는 제외됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다. 설정의 ‘SHIORI’에서 언제든지 허용을 취소할 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "程序以此 Mac 的用户权限运行，没有操作系统沙盒隔离。仅校验 DLL 的哈希值，词典和脚本不在校验范围内。请仅在信任来源和内容时允许。DLL 更改后会再次询问。"
+            "value" : "程序以此 Mac 的用户权限运行，没有操作系统沙盒隔离。仅校验 DLL 的哈希值，词典和脚本不在校验范围内。请仅在信任来源和内容时允许。DLL 更改后会再次询问。你可以随时在设置的“SHIORI”中撤销授权。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "程式以此 Mac 的使用者權限執行，沒有作業系統沙盒隔離。僅驗證 DLL 的雜湊值，字典和指令碼不在驗證範圍內。請只在信任來源和內容時允許。DLL 變更後會再次詢問。"
+            "value" : "程式以此 Mac 的使用者權限執行，沒有作業系統沙盒隔離。僅驗證 DLL 的雜湊值，字典和指令碼不在驗證範圍內。請只在信任來源和內容時允許。DLL 變更後會再次詢問。你可以隨時在設定的「SHIORI」中撤銷授權。"
           }
         }
       }
@@ -15342,31 +15342,31 @@
         }
       }
     },
-    "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。" : {
+    "栞からSAORIまたは依存DLLを読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SHIORI could not load a SAORI directly. Check the DLL approval, matching bitness and required features."
+            "value" : "SHIORI could not load a SAORI or a required DLL. Check the DLL approval, matching bitness and required features."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SHIORI가 SAORI를 직접 로드할 수 없습니다. DLL 허용 여부, 비트 수 일치 여부와 필요한 기능을 확인하세요."
+            "value" : "SHIORI가 SAORI 또는 필요한 DLL을 로드할 수 없습니다. DLL 허용 여부, 비트 수 일치 여부와 필요한 기능을 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SHIORI 无法直接加载 SAORI。请检查 DLL 授权、位数是否一致及所需功能是否可用。"
+            "value" : "SHIORI 无法加载 SAORI 或依赖的 DLL。请检查 DLL 授权、位数是否一致及所需功能是否可用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SHIORI 無法直接載入 SAORI。請檢查 DLL 授權、位元數是否一致及所需功能是否可用。"
+            "value" : "SHIORI 無法載入 SAORI 或相依的 DLL。請檢查 DLL 授權、位元數是否一致及所需功能是否可用。"
           }
         }
       }

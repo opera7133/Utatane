@@ -82,7 +82,7 @@ extension VM {
                 let absolute = key.replacingOccurrences(of: "/", with: "\\").hasPrefix(directory.lowercased())
                 guard a[1] == 0, a[2] == 0 || (a[2] == 8 && absolute) else { return fail(87) }
             }
-            return try saori.load(key, lookupOnly: api == .GetModuleHandleA || api == .GetModuleHandleW, wide: wide) ?? fail(126)
+            return try saori.load(key, lookupOnly: api == .GetModuleHandleA || api == .GetModuleHandleW, wide: wide, siblingDLLs: files.siblingDLLs) ?? fail(126)
         case .GetModuleHandleExW:
             let handle = try a[0] & 4 != 0 ? ((base ..< base + size).contains(a[1]) ? base : 0) : invoke(.GetModuleHandleW, [a[1]])
             try write(a[2], bytes(handle, word))

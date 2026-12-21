@@ -3366,7 +3366,7 @@ private struct UtataneRootView: View {
                             shioriInitializationResults[ghost.id] = (false, "\(Date().formatted()): Windows SHIORI — \(failure)")
                             detail = String(localized: "Windows版の栞が停止しました。前回の保存データは残っています。") + "\n" + Self.windowsDLLGuidance(failure) + "\n" + failure
                         case .deniedSaori:
-                            detail = String(localized: "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
+                            detail = String(localized: "栞からSAORIまたは依存DLLを読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
                         }
                         AppLogStore.shared.error(detail, category: "SHIORI", ghostName: ghost.name)
                         alertController.showError(detail, title: ghost.name + " — SHIORI")
@@ -5928,7 +5928,7 @@ private struct UtataneRootView: View {
 
     private static func windowsDLLGuidance(_ detail: String) -> String {
         if detail.contains("SAORI ") {
-            return String(localized: "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
+            return String(localized: "栞からSAORIまたは依存DLLを読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
         }
         if detail.contains("unsupported Windows dependency") {
             return String(localized: "同梱ホストが対応していない依存DLLが必要です。macOS版の栞またはWineを選んでください。")
@@ -8965,7 +8965,7 @@ private struct UtataneRootView: View {
                     let relative = $0.path.components(separatedBy: "/ghost/master/").last ?? $0.path
                     return "\($0.ghostName) — \($0.role.rawValue) · \(relative)"
                 }
-                lines.insert(String(localized: "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。") + "\n", at: 0)
+                lines.insert(String(localized: "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。許可は設定の「SHIORI」でいつでも取り消せます。") + "\n", at: 0)
             }
             alert.informativeText = lines.joined(separator: "\n")
             var actions: [String] = []

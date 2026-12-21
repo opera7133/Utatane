@@ -31,11 +31,11 @@ final class SAORIBridge {
 
     private(set) var deniedLoad = false
 
-    func load(_ name: String, lookupOnly: Bool, wide: Bool) throws -> Word? {
+    func load(_ name: String, lookupOnly: Bool, wide: Bool, siblingDLLs: Set<String>) throws -> Word? {
         guard let key = VirtualFiles.path(name) else { return nil }
         guard let candidate = candidates[key] else {
             // Optional system DLL probes and GetModuleHandle are normal during startup.
-            if !lookupOnly, key.hasPrefix("saori\\"), key.hasSuffix(".dll") {
+            if !lookupOnly, key.hasSuffix(".dll"), key.hasPrefix("saori\\") || siblingDLLs.contains(key) {
                 deniedLoad = true
             }
             return nil

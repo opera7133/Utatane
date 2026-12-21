@@ -14,7 +14,7 @@ MACHO = {bytes.fromhex(value) for value in (
     "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
 )}
 SPECIAL = {
-    "Contents/Helpers/utatane-windows-dll-host": ("dev.utatane.windows-dll-host", ROOT / "tools/windows-saori-host/WindowsDLLHost.entitlements"),
+    "Contents/Helpers/utatane-windows-dll-host": ("dev.utatane.windows-dll-host", ROOT / "tools/windows-dll-emulator/WindowsDLLHost.entitlements"),
     "Contents/Helpers/utatane-shiori-host": ("dev.utatane.shiori-host", "SHIORIHost.entitlements"),
     "Contents/Helpers/utatane-mcp": ("dev.utatane.mcp", None),
     "Contents/Frameworks/libnicxlive.dylib": ("dev.utatane.nicxlive", None),

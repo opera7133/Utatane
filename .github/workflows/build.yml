@@ -50,7 +50,7 @@ jobs:
           submodules: recursive
 
       - name: Build and test native DLL host with synthetic PE32 and PE32+ images
-        run: tools/windows-saori-host/build.sh
+        run: tools/windows-dll-emulator/build.sh
 
       - name: Test shared memory publisher
         run: |

@@ -227,12 +227,16 @@ func `engine discovery and manual shared installs agree with startup`(id: String
         try image.write(to: master.appending(path: sub + "/unknown.dll"))
         try Data().write(to: master.appending(path: sub + "/dependency.dll"))
     }
-    try Data().write(to: master.appending(path: "custom.dll"))
+    try image.write(to: master.appending(path: "custom.dll"))
+    try image.write(to: master.appending(path: "sibling.dll"))
+    try image.write(to: master.appending(path: "other/unrelated.dll"))
+    try Data().write(to: master.appending(path: "library.dll"))
     let ghost = InstalledGhost(name: "Test", rootDirectory: root, defaultShellDirectory: root, shioriFilename: "custom.dll")
     let initial = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: root)
-    #expect(initial.map(\.kind) == ["SHIORI", "SAORI", "SAORI"])
+    #expect(initial.map(\.kind) == ["SHIORI", "SAORI", "SAORI", "SAORI"])
+    #expect(initial.contains { $0.kind == "SAORI" && $0.sourceDLLURL?.lastPathComponent == "sibling.dll" })
     let scanner = GhostModuleRequirements(configuredWindowsShiori: { _, _ in true }, configuredWindowsSaori: {
-        $0.path.contains("/other/")
+        $0.path.contains("/other/") || $0.lastPathComponent == "sibling.dll"
     })
     let pending = scanner.unresolved(for: ghost, applicationSupportURL: root)
     #expect(pending.count == 1)

@@ -25,8 +25,6 @@ export UTATANE_WINDOWS_DLL_NATIVE_HOST="$PWD/.generated-hosts/utatane-windows-dl
 
 ビルドは Unicorn のソースを取得して SHA-256 を照合し、x86 系のエミュレーターだけを静的にリンクする。取得済みの同じアーカイブを使う場合は `UNICORN_SOURCE_ARCHIVE` に絶対パスを指定する。Unicorn のライセンスは [COPYING](https://github.com/unicorn-engine/unicorn/blob/2.1.4/COPYING) を参照。
 
-0.2.25 の Python 版から移行するときは、起動設定の `UTATANE_WINDOWS_DLL_PYTHON` または `UTATANE_WINDOWS_SAORI_PYTHON` を新しいホストの絶対パス指定に置き換える。DLL の許可リストと SHIORI の保存データはそのまま利用できる。ホスト自体には信頼できる場所でビルドした実行ファイルを指定する。
-
 信頼する DLL の実パス（シンボリックリンク解決後の絶対パス）と小文字の SHA-256 を、配布物と分けた JSON に登録する。値は `shasum -a 256 /path/to/module.dll` で確認できる。栞と SAORI 用に別々のファイルを使い、試す側だけ指定できる。
 
 macOS の一時フォルダでは `/private/tmp` が `/tmp` として扱われることがある。許可リストのキーは次のコマンドでアプリと同じ表記を確認できる。
@@ -37,7 +35,7 @@ swift -e 'import Foundation; print(URL(filePath: CommandLine.arguments[1]).resol
 
 ```json
 {
-  "/path/to/ghost/master/haine.dll": "649aa59980327c35e671a9dd19e28b04cda41b1e8525dccd7f0963c2f4d53c1a"
+  "/path/to/ghost/master/module.dll": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
 ```
 
@@ -58,21 +56,17 @@ UTATANE_WINDOWS_SAORI_APPROVALS=/path/to/saori.json \
 
 ### Windows 栞からの SAORI 呼び出し
 
-許可した栞のフォルダ以下にある同じビット数の SAORI を、別の仮想マシンに読み込む。栞のプロセス内にあるため、SAORI のエラーで栞も停止する場合がある。アプリが送るファイル名と SHA-256 の組を最大8件まで登録し、同時に開けるのは2件。起動確認では既知の SAORI、ssu.dll や saori フォルダ内の DLL などを候補にする。ゲストから指定されたパスは照合キーに使い、実ファイルは登録時の相対パスで開いて内容を再検証する。
+許可した栞のフォルダ以下にある同じビット数の SAORI を、別の仮想マシンに読み込む。栞のプロセス内にあるため、SAORI のエラーで栞も停止する場合がある。アプリが送るファイル名と SHA-256 の組を最大8件まで登録し、同時に開けるのは2件。起動確認では既知の SAORI、栞のフォルダ直下や `saori/` 内で `request` を公開する DLL を候補にする。ゲストから指定されたパスは照合キーに使い、実ファイルは登録時の相対パスで開いて内容を再検証する。
 
 [LoadLibraryW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryw)、[GetProcAddress](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getprocaddress)、[FreeLibrary](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-freelibrary) の一部を使う動的ロードが対象。名前で参照した `loadu`、`load`、`request`、`unload` を仲介する。ゲスト間のデータは[DLL共通仕様](https://ssp.shillest.net/ukadoc/manual/spec_dll.html)に沿って各メモリ空間へコピーし、SAORI には独立した仮想ルートを渡す。再帰ロード、静的リンク、独自関数やコールバックは対象外。
 
-`LoadLibraryExA/W` はフラグ0のほか、仮想ルートからの絶対パスに限り `LOAD_WITH_ALTERED_SEARCH_PATH` を受け付ける。解決先は登録済みのDLLとホスト内のAPIに限る。`--diagnostics` を指定した同梱ホストでは、`saori/` 内の未登録DLLのロードが拒否されると、通常の応答フレームの前に一度だけ長さ欄の予約値 `0xFFFFFFFE` を送る。栞には読み込み失敗が返る。任意の場所のDLL探索や、栞自身が処理したエラーは通知の対象外になることがある。
-
-`UTATANE_EMULATED_AOSORA_MASTER` と `UTATANE_EMULATED_SAORI_TEST_DLL` を両方指定すると、蒼空デモの一時コピーに文字数を取得するイベントを加え、SSUの許可・未許可・ファイル変更の3条件を検証する。
+`LoadLibraryExA/W` はフラグ0のほか、仮想ルートからの絶対パスに限り `LOAD_WITH_ALTERED_SEARCH_PATH` を受け付ける。解決先は登録済みのDLLとホスト内のAPIに限る。`--diagnostics` を指定した同梱ホストでは、栞のフォルダ直下にある未登録DLLや `saori/` 内の未登録DLLのロードが拒否されると、通常の応答フレームの前に一度だけ長さ欄の予約値 `0xFFFFFFFE` を送る。栞には読み込み失敗が返る。任意の場所のDLL探索や、栞自身が処理したエラーは通知の対象外になることがある。
 
 ### Windows API と実行範囲
 
 PE32・PE32+ のインポート表では、名前と関数番号の両方を読み取る。対応するライブラリのうち、関数番号で参照する API と Winsock（`ws2_32.dll`）の API は呼び出し時に未対応として停止する。これにより通信機能を持つ栞でも、通信を使わないイベントを試せる。
 
-動的な関数検索は、ホスト内に実装があるライブラリと関数名の組み合わせに限定する。拡張子を省いたライブラリ名、単一スレッドでの SRW ロックの排他取得と解放に対応。32ビット栞では一部のランタイムが電文のヘッダーを読み取れないため、`IsProcessorFeaturePresent` で SSE2 を利用不可と返す。64ビット栞は従来どおり利用可能と返す。
-
-蒼空（Aosora）のデモゴーストでは、`shiori,aosora.dll` で指定された DLL を許可リストに登録すると、`libaosora.dylib` がない環境でも同梱の栞を試せる。`shiori.macos` がある場合は上記の優先順位が適用される。
+動的な関数検索は、ホスト内に実装があるライブラリと関数名の組み合わせに限定する。拡張子を省いたライブラリ名、単一スレッドでの SRW ロックの排他取得と解放に対応。32ビット栞では一部のランタイムが電文のヘッダーを読み取れないため、`IsProcessorFeaturePresent` で SSE2 を利用不可と返す。64ビット栞は利用可能と返す。
 
 フォント一覧など、多数の Reference を受け取る通知に備え、[HeapAlloc](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapalloc) の領域を16バイト単位で管理する。[VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc) はページ単位で確保する。仮想ヒープ全体で64 MiB、同時に65,536個まで。
 
@@ -85,23 +79,15 @@ SHIORI では DLL と同じフォルダ以下にある通常ファイルを起�
 - 入力はファイルごとに 8 MiB、合計 32 MiB、フォルダを含めて最大 4,096 項目。ドットで始まる名前、シンボリックリンク、複数のハードリンクを持つファイル、拡張子が dll・exe・dylib・so のファイル、8 MiB を超えるファイルは対象外。
 - Windows 側では仮想ルート以下の相対パスと仮想絶対パスを扱う。大文字と小文字を同一視し、最大 32 階層。親への移動、別ドライブ、ネットワークパスは対象外。ファイル検索は A 系と W 系 API の単一フォルダ内で `*` と `?` に対応。
 - 書き込み先はメモリ上の仮想領域。配布ファイルは読み取り専用。仮想ファイルは最大 64 個、各 1 MiB、合計 4 MiB、作成するディレクトリは 128 個まで。SAORI は配布ファイルの取り込み対象外で、仮想領域はセッション内だけで有効。
-- SHIORI の正常終了時に作成したディレクトリと仮想ファイル（`.log` を除く）をゴーストの State 配下に原子的に保存する。アプリの許可では同じ実パスの更新後も再許可で以前の保存を引き継ぐ。開発用 JSON では実パスと SHA-256 ごとに分ける。既存形式から移行する場合は旧ファイルを保持する。保存時には読み込み時点の内容と照合し、前回分を .bak に保存する。保存用 JSON は Base64 変換後 1 MiB まで。従来の単一階層のデータも読み込める。
+- SHIORI の正常終了時に作成したディレクトリと仮想ファイル（`.log` を除く）をゴーストの State 配下に原子的に保存する。アプリの許可では同じ実パスの更新後も再許可で以前の保存を引き継ぐ。開発用 JSON では実パスと SHA-256 ごとに分ける。保存時には読み込み時点の内容と照合し、前回分を .bak に保存する。保存用 JSON は Base64 変換後 1 MiB まで。
 
-## 再現テスト
+## テスト
 
 `mise run check` では PE 解析と仮想ファイルを合成データで検査する。`mise run build-native-dll-host` ではさらに合成 DLL の実行、文字コード変換、ハッシュ照合、プロセス間通信を確認する。
 
-上記の `UTATANE_WINDOWS_DLL_NATIVE_HOST` を設定し、下表の環境変数を追加して `swift test --package-path packages --filter WindowsEmulated` を実行する。実物のバイナリと辞書は環境変数で渡し、テスト中は一時コピーを使う。
+## 参照仕様
 
-| 検証対象 | 追加する環境変数 | 確認項目 |
-| --- | --- | --- |
-| [蒼空（Aosora）](https://github.com/kanadelab/aosora-shiori) のデモゴースト | `UTATANE_EMULATED_AOSORA_MASTER` にデモの ghost/master | 既知の2種類の DLL のいずれかとスクリプトだけを一時コピーし、改名した DLL でフォント1,600件の通知、起動、メニュー、ランダムトーク、終了、再起動後の喋り間隔を確認 |
-| えも？（emo-gs.nar） | `UTATANE_EMULATED_EMO_MASTER` に展開した ghost/master | 別名の DLL で Lua 辞書を読み込み、初回起動、起動、ダブルクリック、終了、再起動後の保存内容を確認 |
-| [Haine v1.5.3](https://github.com/apxxxxxxe/Haine/releases/tag/v1.5.3) | `UTATANE_EMULATED_SHIORI_TEST_DLL` に配布版の haine.dll | 改名した独自栞の version、OnFirstBoot、OnBoot、ダブルクリック、終了、保存と再起動 |
-| [偽・補完さくら 021214](https://web.archive.org/web/20021218083242id_/http://s-hikage.hp.infoseek.co.jp/data/N_HokanSakura021214.nar) | `UTATANE_KAWARI_TEST_MASTER` に展開した ghost/master、`UTATANE_KAWARI_TEST_MODULE` に libkawari.dylib、`UTATANE_NATIVE_SHIORI_HOST` にネイティブホスト | 辞書から華和梨を識別し、既存のネイティブ版で起動・ダブルクリック・終了。付属 shiori.dll は UPX 圧縮で直接実行の対象外 |
-| [SSU の固定版](https://github.com/kanadelab/aosora-shiori/blob/8ca1d6c7a2f5532344766f87468d6b5df6f41504/ssp/data/compatmodules/ssu.dll) | `UTATANE_EMULATED_SAORI_TEST_DLL` に ssu.dll、`UTATANE_EMULATED_SAORI_TEST_MISAKA` に libmisaka.dylib | 改名した SAORI の日本語文字数・置換、再ロード、同名別パスと変更後のハッシュ拒否 |
-
-Haine.nar の SHA-256 は `1d3dfc305411539b226196376466db1114db27609c0658d17d293bfab7e74b2f`、補完さくらの NAR は `503ef79a4132c171974055c4860cde43051138fcafc21af0aaea1a7152f7675b`。PE と TLS は [Microsoft の仕様](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)、文字コード変換は [MultiByteToWideChar](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-multibytetowidechar)、DLL の呼び出し規約は [UKADOC](https://ukatech.shillest.net/ukadoc-spec/spec_dll.html) を参照した。
+PE と TLS は [Microsoft の仕様](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)、文字コード変換は [MultiByteToWideChar](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-multibytetowidechar)、DLL の呼び出し規約は [UKADOC](https://ukatech.shillest.net/ukadoc-spec/spec_dll.html) を参照した。
 
 動的な関数検索は [LoadLibraryExW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw) と [GetProcAddress](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getprocaddress)、同期と CPU 機能は [SRW Locks](https://learn.microsoft.com/en-us/windows/win32/sync/slim-reader-writer--srw--locks) と [IsProcessorFeaturePresent](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocessorfeaturepresent) を参照した。
 

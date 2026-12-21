@@ -58,7 +58,12 @@ func testContent(_ run: (VirtualFiles) throws -> Void) throws {
     try reject { try close(VirtualFiles.openRoot(master.appending(path: "parent/module"))) }
     let fd = try VirtualFiles.openRoot(master)
     defer { close(fd) }
-    try fs.mount(fd)
+    try Data().write(to: master.appending(path: "SHIORI.dll"))
+    try Data().write(to: master.appending(path: "Side.DLL"))
+    try fm.createSymbolicLink(at: master.appending(path: "link.dll"), withDestinationURL: outside)
+    try fm.linkItem(at: outside, to: master.appending(path: "hard.dll"))
+    try fs.mount(fd, shioriName: "shiori.dll")
+    try expect(fs.siblingDLLs == ["side.dll"] && fs.file("side.dll") == nil)
     try expect(fs.resources.count == 2)
     try expect(fs.file("dic\\日本語\\start.lua")?.data == payload)
     try expect(VirtualFiles.path(directory + "\\Dic/日本語/Start.LUA") == "dic\\日本語\\start.lua")
@@ -422,6 +427,22 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         try reject { try vm.write(vm.base + 4096, Data([0])) }
         try VM.checkFootprint()
         try reject { try VM.checkFootprint(limit: 1) }
+        let probe = try VM(dll)
+        try probe.start()
+        try testContent { files in
+            probe.files = files
+            for name in ["absent.dll", "shiori.dll", "link.dll", "hard.dll", "../side.dll", "other/side.dll"] {
+                let path = try probe.copy(utf16(name + "\0"))
+                try expect(try probe.invoke(.LoadLibraryW, [path]) == 0)
+                try expect(!probe.saori.deniedLoad)
+            }
+            let local = try probe.copy(utf16(directory + "SIDE.dll\0"))
+            try expect(try probe.invoke(.GetModuleHandleW, [local]) == 0)
+            try expect(!probe.saori.deniedLoad)
+            try expect(try probe.invoke(.LoadLibraryExW, [local, 0, 8]) == 0)
+            try expect(probe.lastError == 126 && probe.saori.deniedLoad)
+        }
+        try probe.close()
         try testAPI(vm)
         try testRuntime(vm)
         try testLegacyAPI(vm)

@@ -103,6 +103,7 @@ public struct GhostModuleRequirements: Sendable {
                 }
             }
         }
+        let shioriDirectory = declaredURL?.deletingLastPathComponent().standardizedFileURL
         var seen = Set<String>()
         for dll in candidates {
             let stem = dll.deletingPathExtension().lastPathComponent.lowercased()
@@ -113,7 +114,8 @@ public struct GhostModuleRequirements: Sendable {
             let knownSAORI = ["saori_cpuid", "kenonoke", "textcopy2", "mciaudio", "mciaudior", "wmove", "httpc", "proxy_ex", "clipcopy", "textcopy", "saori_ip", "ip", "playwavsound", "totp_saori", "xpath", "timebkn"].contains(stem)
             // A Windows SHIORI calls its own private SAORI. A macOS module in
             // the app registry cannot satisfy this LoadLibrary request.
-            let nested = windowsShiori && (stem == "ssu" || dll.deletingLastPathComponent().lastPathComponent.lowercased() == "saori")
+            let folder = dll.deletingLastPathComponent().standardizedFileURL
+            let nested = windowsShiori && (stem == "ssu" || folder.lastPathComponent.lowercased() == "saori" || folder == shioriDirectory)
             guard dll.standardizedFileURL != declaredURL?.standardizedFileURL,
                   knownSAORI || catalogModule != nil || (nested && isRequestModule(dll, in: master)),
                   seen.insert(dll.standardizedFileURL.path).inserted,

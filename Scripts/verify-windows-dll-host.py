@@ -9,7 +9,7 @@ import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = ROOT / "tools/windows-saori-host"
+HOST = ROOT / "tools/windows-dll-emulator"
 UNICORN = "unicorn-2.1.4"
 ARCHES = ("arm64", "x86_64")
 

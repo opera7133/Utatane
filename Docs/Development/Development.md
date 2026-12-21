@@ -99,7 +99,7 @@ packages/mcp-server/       Utatane操作用のstdio MCPサーバー
 ```text
 Scripts/                   生成、検証、互換ホスト、リリース用スクリプト
 tools/windows-dll-host/    Wine用Windows DLLホストのソース
-tools/windows-saori-host/  SwiftとCによる同梱Windows DLLホスト
+tools/windows-dll-emulator/  SwiftとCによる同梱Windows DLLホスト
 tools/materia-shiori-host/ FIRST解析用ホストのソース
 Localizations/             文字列カタログの生成元JSON
 Internal-Docs/             調査記録、TODO、実装上の補足
