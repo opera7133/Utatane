@@ -209,6 +209,31 @@ func `renders installed CLDSP2 surfaces without changing ghost files`() throws {
 }
 
 @MainActor
+@Test func `transparent startup overlays stay invisible across scopes with duplicate image formats`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let clear = try makePNG(width: 8, height: 8, color: .clear)
+    try clear.write(to: root.appending(path: "surface30.png"))
+    try clear.write(to: root.appending(path: "surface00007.png"))
+    try #require(Data(base64Encoded: animatedPNGBase64)).write(to: root.appending(path: "surface7.apng"))
+    try "seriko.use_self_alpha,1".write(to: root.appending(path: "descript.txt"), atomically: true, encoding: .utf8)
+    try """
+    surface30 {
+        animation1.interval,runonce
+        animation1.pattern0,overlay,7,0,0,0
+    }
+    """.write(to: root.appending(path: "surfaces.txt"), atomically: true, encoding: .utf8)
+    let controller = SurfaceWindowController()
+    defer { controller.hideAll() }
+    try controller.show(shell: ShellLoader().load(from: root), defaultSurfaceIDs: [0: 30, 1: 30, 2: 30])
+    for scope in 0 ... 2 {
+        let rendered = try #require(controller.renderedImage(for: scope))
+        #expect(!rendered.hasVisiblePixels)
+    }
+}
+
+@MainActor
 @Test func `animates a surface stored with the APNG extension`() throws {
     let directory = FileManager.default.temporaryDirectory
         .appending(path: UUID().uuidString, directoryHint: .isDirectory)

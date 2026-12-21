@@ -112,34 +112,41 @@ public struct ShellLoader: Sendable {
     }
 
     public func loadSurface(id: Int, from shellDirectory: URL) throws -> SurfaceAsset {
-        let candidates = [
-            String(format: "surface%04lld", Int64(id)),
-            "surface\(id)"
-        ]
+        let standard = String(format: "surface%04lld", Int64(id))
+        let plain = "surface\(id)"
         let fileManager = FileManager.default
 
-        for basename in candidates {
-            guard let imageURL = Self.surfaceImageExtensions
-                .map({ shellDirectory.appending(path: "\(basename).\($0)", directoryHint: .notDirectory) })
-                .first(where: { fileManager.fileExists(atPath: $0.path) })
-            else { continue }
-
-            let maskURL = shellDirectory.appending(path: "\(basename).pna", directoryHint: .notDirectory)
-            return SurfaceAsset(
-                id: id,
-                imageURL: imageURL,
-                alphaMaskURL: fileManager.fileExists(atPath: maskURL.path) ? maskURL : nil
-            )
+        func asset(_ filename: String) -> SurfaceAsset? {
+            guard let image = try? loadElement(filename: filename, from: shellDirectory) else { return nil }
+            return SurfaceAsset(id: id, imageURL: image.imageURL, alphaMaskURL: image.alphaMaskURL)
         }
 
-        // Keep the usual spellings on the fast path. Other zero padding is
-        // also accepted by the shell inventory, including surface01000.png.
-        if id >= 0,
-           let files = try? fileManager.contentsOfDirectory(atPath: shellDirectory.path),
-           let filename = files.filter({ surfaceID(fromImageFilename: $0) == id }).min(),
-           let asset = try? loadElement(filename: filename, from: shellDirectory)
-        {
-            return SurfaceAsset(id: id, imageURL: asset.imageURL, alphaMaskURL: asset.alphaMaskURL)
+        // The common PNG spellings already have the highest priority.
+        for stem in [standard, plain] {
+            let filename = stem + ".png"
+            if fileManager.fileExists(atPath: shellDirectory.appending(path: filename).path),
+               let image = asset(filename)
+            {
+                return image
+            }
+        }
+
+        // Rank formats before padding. A differently padded PNG can be a
+        // deliberately transparent layer even when a matching APNG is visible.
+        if id >= 0, let files = try? fileManager.contentsOfDirectory(atPath: shellDirectory.path) {
+            func priority(_ filename: String) -> (Int, Int, String) {
+                let name = filename.lowercased() as NSString
+                let format = Self.surfaceImageExtensions.firstIndex(of: name.pathExtension) ?? Int.max
+                let stem = name.deletingPathExtension
+                return (format, stem == standard ? 0 : stem == plain ? 1 : 2, filename)
+            }
+            let matches = files.filter { surfaceID(fromImageFilename: $0) == id }
+                .sorted { priority($0) < priority($1) }
+            for filename in matches {
+                if let image = asset(filename) {
+                    return image
+                }
+            }
         }
         throw ShellError.missingSurface(id: id, directory: shellDirectory)
     }

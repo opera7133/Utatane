@@ -18,6 +18,25 @@ import Testing
     #expect(try loader.loadSurface(id: 1000, from: root).imageURL.lastPathComponent == "surface1000.png")
 }
 
+@Test func `surface format takes priority over numeric padding`() throws {
+    let root = try inventoryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    for file in ["surface0.apng", "surface0.pna", "surface00000.png", "surface00000.pna",
+                 "surface0012.gif", "surface12.png", "surface0001234.webp", "surface01234.apng"]
+    {
+        try Data().write(to: root.appending(path: file))
+    }
+    let loader = ShellLoader()
+    let asset = try loader.loadSurface(id: 0, from: root)
+    #expect(asset.imageURL.lastPathComponent == "surface00000.png")
+    #expect(asset.alphaMaskURL?.lastPathComponent == "surface00000.pna")
+    #expect(try loader.loadSurface(id: 12, from: root).imageURL.lastPathComponent == "surface12.png")
+    #expect(try loader.loadSurface(id: 1234, from: root).imageURL.lastPathComponent == "surface01234.apng")
+    #expect(try loader.loadElement(filename: "surface0.apng", from: root).imageURL.lastPathComponent == "surface0.apng")
+    try FileManager.default.removeItem(at: root.appending(path: "surface00000.png"))
+    #expect(try loader.loadSurface(id: 0, from: root).imageURL.lastPathComponent == "surface0.apng")
+}
+
 private func inventoryDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
