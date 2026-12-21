@@ -6,7 +6,8 @@ import { siteURL } from '../src/site.mjs';
 const included = pages.filter(page => page.help);
 const css = readFileSync(path.join(root, 'website/src/styles/help.css'), 'utf8');
 const skin = readFileSync(path.join(root, 'website/src/scripts/skin.mjs'), 'utf8').replace('export function', 'function');
-const version = readFileSync(path.join(root, 'project.yml'), 'utf8').match(/MARKETING_VERSION: "([^"]+)"/)?.[1] || '開発版';
+const version = readFileSync(path.join(root, 'project.yml'), 'utf8').match(/^\s*MARKETING_VERSION:\s*["']?([\w.+-]+)/m)?.[1];
+if (!version) throw new Error('Missing MARKETING_VERSION in project.yml');
 const menu = navigation.groups.map(group => {
   const members = group.pages.filter(page => page.help);
   return members.length ? `<strong>${htmlEscape(group.label)}</strong><ul>${members.map(page => `<li><a href="#${page.slug.replaceAll('/', '-')}">${htmlEscape(page.title)}</a></li>`).join('')}</ul>` : '';

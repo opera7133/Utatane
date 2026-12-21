@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.2.26] - 2026-12-21
+
+開発用の許可リストを使っていた場合も、同梱ホストで初めてDLLを実行するときは、起動時の確認画面で改めて許可してください。
+
 ### Windows版のゴースト
 
 - 対応するx86・x64のWindows版SHIORI・SAORIを同梱ホストで実行できるようにした。WineやPythonの追加インストールは不要。独自の依存DLLやWindows固有の機能を使う場合は起動できないことがある。
@@ -10,6 +14,10 @@
 - Windows版の栞から許可済みの同じビット数のSAORIを直接呼び出せる。栞と同じフォルダにあるDLLも許可候補に含め、未許可で読み込めなかった場合に案内を表示する。
 - 栞の起動に失敗したときは対処方法を表示し、設定済みのWineに切り替えられる。実行中に同梱ホストが停止した場合も、該当するゴースト名と対処方法を表示する。
 - 古い栞が使う日本語のファイル名やメモリ操作への対応を広げ、処理時間やメモリ使用量が上限を超えた場合の停止処理を改善した。
+
+### ヘルプ
+
+- アプリ内のヘルプに「開発版」と表示されていた箇所を、同梱したバージョン番号に修正した。
 
 ## [0.2.25] - 2026-12-20
 
@@ -1082,7 +1090,8 @@ SHIORIの更新内容を利用する場合は、Utatane本体を更新してか�
 - シェル・バルーンの倍率、ウインドウ位置、画面端補正などの設定を追加
 - 起動中のゴーストを操作するstdio形式のMCPサーバーを同梱
 
-[Unreleased]: https://github.com/opera7133/Utatane/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/opera7133/Utatane/compare/v0.2.26...HEAD
+[0.2.26]: https://github.com/opera7133/Utatane/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/opera7133/Utatane/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/opera7133/Utatane/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/opera7133/Utatane/compare/v0.2.22...v0.2.23
