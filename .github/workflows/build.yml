@@ -49,9 +49,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Test virtual DLL state and shared memory publisher
+      - name: Build and test native DLL host with synthetic PE32 and PE32+ images
+        run: tools/windows-saori-host/build.sh
+
+      - name: Test shared memory publisher
         run: |
-          python3 -I -S tools/windows-saori-host/test_virtual_state.py
           python3 -I -S Scripts/test-fmo.py
 
       - name: Test compatibility report
@@ -150,6 +152,19 @@ jobs:
           test -x "$host"
           lipo "$host" -verify_arch arm64 x86_64
           codesign --verify --strict "$host"
+
+      - name: Verify bundled Windows DLL host and corresponding sources
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          contents=build/Build/Products/Release/Utatane.app/Contents
+          host="$contents/Helpers/utatane-windows-dll-host"
+          test -x "$host"
+          lipo "$host" -verify_arch arm64 x86_64
+          codesign --verify --strict "$host"
+          codesign -d --entitlements - --xml "$host" | python3 -c 'import plistlib,sys; assert plistlib.loads(sys.stdin.buffer.read())["com.apple.security.cs.allow-jit"]'
+          test -s "$contents/Resources/WindowsDLLHost/COPYING"
+          test -s "$contents/Resources/WindowsDLLHost/host.tar.gz"
+          test -s "$contents/Resources/WindowsDLLHost/unicorn-2.1.4.tar.gz"
 
       - name: Build Windows DLL host
         if: startsWith(github.ref, 'refs/tags/v')

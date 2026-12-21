@@ -30,6 +30,32 @@ targets:
           set -eu
           sh "$SRCROOT/Scripts/build-native-shiori-host.sh" \
             "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/utatane-shiori-host" $ARCHS
+      - name: Build and embed Windows DLL host
+        inputFiles:
+          - "$(SRCROOT)/tools/windows-saori-host/build.sh"
+          - "$(SRCROOT)/tools/windows-saori-host/test.sh"
+          - "$(SRCROOT)/tools/windows-saori-host/WindowsDLLHost.entitlements"
+          - "$(SRCROOT)/tools/windows-saori-host/README.md"
+          - "$(SRCROOT)/tools/windows-saori-host/Tests/main.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/CPU.c"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/CPU.h"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/FileAPI.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/Imports.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/PE.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/Text.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/TimeAPI.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/VM.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/VirtualFiles.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/Windows.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/main.swift"
+          - "$(SRCROOT)/LICENSE"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/utatane-windows-dll-host"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/host.tar.gz"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/unicorn-2.1.4.tar.gz"
+        script: |
+          set -eu
+          "$SRCROOT/tools/windows-saori-host/build.sh" --embed "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH" $ARCHS
       - name: Embed optional nicxlive runtime
         basedOnDependencyAnalysis: false
         script: |
@@ -38,8 +64,6 @@ targets:
     sources:
       - path: apps/Utatane/Sources
       - path: apps/Utatane/Resources
-      - path: tools/windows-saori-host/utatane-windows-saori-host.py
-        buildPhase: resources
       - path: Content/Bundled
         type: folder
         buildPhase: resources

@@ -37,6 +37,7 @@ public struct ShioriDescriptor: Hashable, Codable, Sendable, Identifiable {
         case none
         case configuredExecutable
         case wine
+        case bundledHostOrWine
     }
 
     public enum Support: String, Codable, Sendable {
@@ -150,7 +151,7 @@ public enum ShioriCatalog {
             displayName: "外部Windows SHIORI",
             execution: .windowsDLL,
             provisioning: .ghost,
-            runtimeRequirement: .wine,
+            runtimeRequirement: .bundledHostOrWine,
             support: .compatibilityLayer
         )
     ]

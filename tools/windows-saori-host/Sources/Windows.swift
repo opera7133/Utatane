@@ -1,0 +1,182 @@
+import Foundation
+
+extension VM {
+    func fail(_ code: Word, _ value: Word = 0) -> Word {
+        lastError = code
+        return value
+    }
+
+    func invoke(_ api: WinAPI, _ a: [Word]) throws -> Word {
+        switch api {
+        case .VirtualProtect: return try virtualProtect(a)
+        case .GlobalAlloc: return try a[0] & ~0x40 == 0 ? allocate(a[1]) : 0
+        case .GlobalFree: return release(a[0])
+        case .GlobalLock: return memory[a[0]] == nil ? 0 : a[0]
+        case .HeapAlloc: return try a[1] & ~12 == 0 ? allocate(a[2]) : 0
+        case .HeapFree: return release(a[2]) == 0 ? 1 : 0
+        case .HeapSize: return memory[a[2]] ?? .max
+        case .HeapReAlloc:
+            guard let old = memory[a[2]], a[1] & ~12 == 0 else { return 0 }
+            let replacement = try allocate(a[3])
+            if replacement != 0 {
+                try write(replacement, read(a[2], min(old, a[3])))
+                release(a[2])
+            }
+            return replacement
+        case .VirtualAlloc: return try a[0] == 0 && a[2] & ~0x3000 == 0 && a[3] == 4 ? allocate(a[1], virtual: true) : 0
+        case .VirtualFree: return a[2] == 0x8000 && a[1] == 0 && release(a[0]) == 0 ? 1 : 0
+        case .GetProcessHeap, .HeapCreate, .HeapDestroy, .GetCurrentThreadId, .GetCurrentProcessId: return 1
+        case .GetCurrentProcess: return .max
+        case .GetCurrentThread: return Word.max - 1
+        case .GetCommandLineA: return command
+        case .GetCommandLineW: return commandW
+        case .GetEnvironmentStrings, .GetEnvironmentStringsW: return try copy(Data(count: api == .GetEnvironmentStrings ? 2 : 4))
+        case .FreeEnvironmentStringsA, .FreeEnvironmentStringsW: return release(a[0]) == 0 ? 1 : 0
+        case .GetEnvironmentVariableA, .GetEnvironmentVariableW: return fail(203)
+        case .GetCurrentDirectoryW:
+            let name = String(directory.dropLast())
+            if a[0] <= name.count {
+                return Word(name.count + 1)
+            }
+            try write(a[1], utf16(name + "\0"))
+            return Word(name.count)
+        case .GetModuleFileNameA, .GetModuleFileNameW:
+            guard a[0] == base || a[0] == 0, a[2] > 0 else { return 0 }
+            let path = String(moduleName.prefix(Int(min(a[2] - 1, Word(moduleName.count))))) + "\0"
+            try write(a[1], api == .GetModuleFileNameW ? utf16(path) : Data(path.utf8))
+            return min(Word(moduleName.count), a[2])
+        case .GetModuleHandleA, .LoadLibraryA, .GetModuleHandleW, .LoadLibraryExA, .LoadLibraryExW:
+            if a[0] == 0 {
+                return api == .GetModuleHandleA || api == .GetModuleHandleW ? base : fail(87)
+            }
+            let name = try string(a[0], wide: api == .GetModuleHandleW || api == .LoadLibraryExW).lowercased()
+            return modules[name.contains(".") ? name : name + ".dll"] ?? fail(126)
+        case .GetModuleHandleExW:
+            let handle = try a[0] & 4 != 0 ? ((base ..< base + size).contains(a[1]) ? base : 0) : invoke(.GetModuleHandleW, [a[1]])
+            try write(a[2], bytes(handle, word))
+            return handle == 0 ? 0 : 1
+        case .FreeLibrary: return modules.values.contains(a[0]) ? 1 : 0
+        case .GetProcAddress:
+            guard let library = modules.first(where: { $0.value == a[0] })?.key, a[1] > 65535 else { return fail(127) }
+            let name = try string(a[1], wide: false)
+            guard let function = WinAPI(rawValue: name), libraries[library]?.contains(function) == true else { return fail(127) }
+            return try thunk(library, name)
+        case .AreFileApisANSI: return 1
+        case .GetStartupInfoA, .GetStartupInfoW:
+            let length = wide ? 104 : 68
+            try write(a[0], bytes(Word(length), 4) + Data(count: length - 4))
+            return 0
+        case .GetVersion: return 0x1770_0006
+        case .GetVersionExA:
+            let count = try number(a[0])
+            guard count == 148 || count == 156 else { return 0 }
+            try write(a[0], Data([count, 6, 0, 6000, 2].flatMap { bytes($0, 4) }) + Data(count: Int(count) - 20))
+            return 1
+        case .GetSystemTimeAsFileTime, .GetSystemTimePreciseAsFileTime:
+            let time = Word(Date().timeIntervalSince1970 * 10_000_000) + 116_444_736_000_000_000
+            try write(a[0], bytes(time, 8))
+            return 0
+        case .FileTimeToSystemTime, .SystemTimeToFileTime, .SystemTimeToTzSpecificLocalTime, .GetTimeZoneInformation: return try timeAPI(api, a)
+        case .GetLocalTime:
+            let date = Date()
+            let cal = Calendar(identifier: .gregorian)
+            let fields: [Calendar.Component] = [.year, .month, .weekday, .day, .hour, .minute, .second, .nanosecond]
+            var values = fields.map { cal.component($0, from: date) }
+            values[2] -= 1
+            values[7] /= 1_000_000
+            try write(a[0], Data(values.flatMap { bytes(Word($0), 2) }))
+            return 0
+        case .QueryPerformanceFrequency:
+            try write(a[0], bytes(10_000_000, 8))
+            return 1
+        case .QueryPerformanceCounter:
+            try write(a[0], bytes(DispatchTime.now().uptimeNanoseconds / 100, 8))
+            return 1
+        case .GetTickCount: return ((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000) & 0xFFFF_FFFF
+        case .IsProcessorFeaturePresent:
+            // Some x86 CRT string searches miss valid SHIORI headers on the SSE2 path.
+            // Keep the x64 baseline and use the conservative x86 dispatch path.
+            return a[0] == 3 || a[0] == 6 || (wide && a[0] == 10) ? 1 : 0
+        case .EncodePointer, .DecodePointer, .SetHandleCount: return a[0]
+        case .SetUnhandledExceptionFilter:
+            defer { exceptionFilter = a[0] }
+            return exceptionFilter
+        case .GetLastError: return lastError
+        case .SetLastError: return fail(a[0] & 0xFFFF_FFFF)
+        case .TlsAlloc, .FlsAlloc:
+            guard let slot = (Word(0) ..< 64).first(where: { tls[$0] == nil }) else { return 0xFFFF_FFFF }
+            tls[slot] = 0
+            return slot
+        case .TlsFree, .FlsFree: return tls.removeValue(forKey: a[0]) == nil ? 0 : 1
+        case .TlsGetValue, .FlsGetValue:
+            lastError = tls[a[0]] == nil ? 87 : 0
+            return tls[a[0]] ?? 0
+        case .TlsSetValue, .FlsSetValue:
+            guard tls[a[0]] != nil else { return 0 }
+            tls[a[0]] = a[1]
+            return 1
+        case .InitializeSRWLock:
+            try write(a[0], bytes(0, word))
+            return 0
+        case .AcquireSRWLockExclusive, .TryAcquireSRWLockExclusive:
+            // Single guest thread. Waiting for a held lock would never make progress.
+            if try number(a[0], word) != 0 {
+                if api == .TryAcquireSRWLockExclusive {
+                    return 0
+                }
+                throw HostError("recursive exclusive SRW lock")
+            }
+            try write(a[0], bytes(1, word))
+            return 1
+        case .ReleaseSRWLockExclusive:
+            guard try number(a[0], word) == 1 else { throw HostError("invalid exclusive SRW lock release") }
+            try write(a[0], bytes(0, word))
+            return 0
+        case .WakeAllConditionVariable: return 0 // No other guest threads to wake.
+        case .InitializeCriticalSection, .InitializeCriticalSectionEx, .InitializeCriticalSectionAndSpinCount:
+            try write(a[0], Data(count: wide ? 40 : 24))
+            return api == .InitializeCriticalSection ? 0 : 1
+        case .InitializeSListHead, .InterlockedFlushSList:
+            let previous = try api == .InterlockedFlushSList ? number(a[0], word) : 0
+            try write(a[0], Data(count: 2 * Int(word)))
+            return previous
+        case .InterlockedExchange, .InterlockedIncrement, .InterlockedDecrement:
+            let old = try number(a[0])
+            let new = api == .InterlockedExchange ? a[1] : api == .InterlockedIncrement ? old + 1 : old &- 1
+            try put32(a[0], new)
+            return api == .InterlockedExchange ? old : new & 0xFFFF_FFFF
+        case .ProcessPrng, .SystemFunction036, .BCryptGenRandom:
+            let bcrypt = api == .BCryptGenRandom
+            if bcrypt, a[0] != 0 || a[3] != 2 {
+                return 0xC000_000D
+            }
+            let count = a[bcrypt ? 2 : 1]
+            guard count <= maxFrame else { throw HostError("guest random request exceeds limit") }
+            if count > 0 {
+                var data = Data(count: Int(count))
+                data.withUnsafeMutableBytes {
+                    if let p = $0.baseAddress {
+                        arc4random_buf(p, $0.count)
+                    }
+                }
+                try write(a[bcrypt ? 1 : 0], data)
+            }
+            return bcrypt ? 0 : 1
+        case .GetConsoleMode: return fail(6)
+        case .FormatMessageW: return fail(317)
+        case .FindFirstFileExW, .FindFirstFileW, .FindNextFileW, .FindClose, .GetFileAttributesW:
+            return try fileAPI(api, a)
+        case .RtlNtStatusToDosError: return [0: 0, 0xC000_0008: 6, 0xC000_0011: 38][a[0]] ?? 317
+        case .EnterCriticalSection, .LeaveCriticalSection, .DeleteCriticalSection, .WakeByAddressSingle, .WakeByAddressAll,
+             .GetConsoleOutputCP, .IsDebuggerPresent, .IsThreadAFiber, .GetStdHandle, .FindWindowA: return 0
+        case .CreateDirectoryW, .GetFileAttributesExW, .GetFileSizeEx, .SetEndOfFile, .SetFilePointerEx,
+             .CreateFileW, .CloseHandle, .FlushFileBuffers, .ReadFile, .WriteFile, .NtReadFile, .NtWriteFile,
+             .GetFullPathNameW, .CopyFileExW, .GetFileSize, .GetFileInformationByHandle, .GetFileType, .SetFileInformationByHandle:
+            return try fileAPI(api, a)
+        case .GetACP, .GetOEMCP, .IsValidCodePage, .GetCPInfo, .GetUserDefaultLCID, .IsValidLocale, .GetLocaleInfoA,
+             .GetLocaleInfoW, .GetStringTypeA, .GetStringTypeW, .LCMapStringA, .LCMapStringW, .MultiByteToWideChar, .WideCharToMultiByte:
+            return try textAPI(api, a)
+        case .EnumSystemLocalesA: throw HostError("invalid locale callback")
+        }
+    }
+}

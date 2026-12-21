@@ -7,6 +7,7 @@ Utataneの開発へ参加する人や、自分の環境でビルド・改変し�
 - macOS 14以降
 - Xcode 26以降
 - [mise](https://mise.jdx.dev/)
+- CMake（同梱のWindows DLLホスト用。初回はUnicornを取得し、以降はSHA-256を検証してキャッシュを使用。オフラインでは `UNICORN_SOURCE_ARCHIVE` に2.1.4のソースアーカイブを指定）
 - [Zig](https://ziglang.org/)（Windows互換ホストのビルド用）
 - Python 3、curl（kagari依存ソースの取得・ビルド用。初回はネットワーク接続が必要）
 
@@ -87,7 +88,7 @@ packages/makoto/           MAKOTOトランスレータと人格応答への変�
 packages/plugin/           プラグイン検出、要求・イベント配送、dylib接続
 packages/native-saori/     SHIORIから外部SAORIへ接続するレジストリ
 packages/shiori/native/    FIRST専用の人格実装
-packages/shiori/external/  macOS外部SHIORIとWine上のWindows DLLへの接続
+packages/shiori/external/  macOS外部SHIORIとWindows DLLホストへの接続
 packages/mcp-server/       Utatane操作用のstdio MCPサーバー
 ```
 
@@ -97,7 +98,8 @@ packages/mcp-server/       Utatane操作用のstdio MCPサーバー
 
 ```text
 Scripts/                   生成、検証、互換ホスト、リリース用スクリプト
-tools/windows-dll-host/    汎用Windows DLLホストのソース
+tools/windows-dll-host/    Wine用Windows DLLホストのソース
+tools/windows-saori-host/  SwiftとCによる同梱Windows DLLホスト
 tools/materia-shiori-host/ FIRST解析用ホストのソース
 Localizations/             文字列カタログの生成元JSON
 Internal-Docs/             調査記録、TODO、実装上の補足

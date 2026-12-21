@@ -14,6 +14,7 @@ MACHO = {bytes.fromhex(value) for value in (
     "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
 )}
 SPECIAL = {
+    "Contents/Helpers/utatane-windows-dll-host": ("dev.utatane.windows-dll-host", ROOT / "tools/windows-saori-host/WindowsDLLHost.entitlements"),
     "Contents/Helpers/utatane-shiori-host": ("dev.utatane.shiori-host", "SHIORIHost.entitlements"),
     "Contents/Helpers/utatane-mcp": ("dev.utatane.mcp", None),
     "Contents/Frameworks/libnicxlive.dylib": ("dev.utatane.nicxlive", None),
@@ -48,6 +49,8 @@ def signing_plan(app):
                     binaries.append(path)
     if not (app / "Contents/Helpers/utatane-shiori-host").is_file():
         raise ValueError("Missing native SHIORI host")
+    if app / "Contents/Helpers/utatane-windows-dll-host" not in binaries:
+        raise ValueError("Missing Windows DLL host")
     plan = []
     for path in set(binaries) | set(bundles):
         if not path.resolve().is_relative_to(app):

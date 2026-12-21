@@ -1,0 +1,85 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+func approved(_ path: String, _ digest: String, relativeTo root: Int32) throws -> Data {
+    let fd = openat(root, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { throw HostError("cannot open approved DLL") }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var info = stat()
+    let limit = 16 << 20
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, info.st_size <= limit,
+          let data = try handle.read(upToCount: limit + 1), data.count == info.st_size
+    else {
+        throw HostError("approved DLL is not a regular file of supported size")
+    }
+    guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
+        throw HostError("DLL SHA-256 changed; approve the new file before retrying")
+    }
+    return data
+}
+
+func receive() throws -> Data? {
+    let input = FileHandle.standardInput
+    func exact(_ count: Int) throws -> Data {
+        var data = Data()
+        while data.count < count, let more = try input.read(upToCount: count - data.count), !more.isEmpty {
+            data += more
+        }
+        return data
+    }
+    let header = try exact(4)
+    if header.isEmpty {
+        return nil
+    }
+    guard header.count == 4 else { throw HostError("truncated host request header") }
+    let size = try header.number(0)
+    guard size > 0, size <= maxFrame else { throw HostError("invalid host request length") }
+    let payload = try exact(Int(size))
+    guard payload.count == size else { throw HostError("truncated host request") }
+    return payload
+}
+
+func send(_ data: Data) throws {
+    try FileHandle.standardOutput.write(contentsOf: bytes(Word(data.count), 4) + data)
+}
+
+private func loadVM(_ path: String, digest: String, includeContent: Bool) throws -> VM {
+    guard includeContent else { return try VM(approved(path, digest, relativeTo: AT_FDCWD)) }
+    let dll = URL(filePath: path)
+    let root = try VirtualFiles.openRoot(dll.deletingLastPathComponent())
+    defer { close(root) }
+    let vm = try VM(approved(dll.lastPathComponent, digest, relativeTo: root))
+    try vm.files.mount(root)
+    return vm
+}
+
+func serve(_ args: [String]) throws {
+    let flags = Array(args.dropFirst(3))
+    guard args.count >= 3, flags == [] || flags == ["--state"] || flags == ["--content"] || flags == ["--state", "--content"] else {
+        throw HostError("the helper requires a DLL path and approved SHA-256")
+    }
+    let vm = try loadVM(args[1], digest: args[2], includeContent: flags.contains("--content"))
+    if flags.contains("--state") {
+        guard let snapshot = try receive() else { throw HostError("missing virtual state") }
+        try vm.files.restore(snapshot)
+    }
+    try vm.start()
+    try send(Data())
+    while let message = try receive() {
+        try autoreleasepool { try send(vm.request(message)) }
+    }
+    try vm.close()
+    if flags.contains("--state") {
+        try send(vm.files.snapshot())
+    }
+}
+
+do { try serve(CommandLine.arguments) }
+catch {
+    let message = (error as? HostError)?.description ?? "unable to read or run approved PE image"
+    try? FileHandle.standardOutput.write(contentsOf: bytes(0xFFFF_FFFF, 4))
+    try? send(Data(message.utf8.prefix(512)))
+    exit(1)
+}

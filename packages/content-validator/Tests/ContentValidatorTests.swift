@@ -122,7 +122,7 @@ func `reports unknown SHIORI support without losing its filename`() throws {
 }
 
 @Test
-func `reports a Windows DLL as compatibility layer support requiring Wine`() throws {
+func `reports Windows DLL compatibility options without promising execution`() throws {
     let root = FileManager.default.temporaryDirectory
         .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -140,5 +140,5 @@ func `reports a Windows DLL as compatibility layer support requiring Wine`() thr
     #expect(report.shioriAssessment?.identifier == "external-windows-shiori")
     #expect(report.shioriAssessment?.supportStatus == .compatibilityLayer)
     #expect(report.shioriAssessment?.execution?.rawValue == "windowsDLL")
-    #expect(report.shioriAssessment?.runtimeRequirement?.rawValue == "wine")
+    #expect(report.shioriAssessment?.runtimeRequirement?.rawValue == "bundledHostOrWine")
 }

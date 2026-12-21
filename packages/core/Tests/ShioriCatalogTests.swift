@@ -75,7 +75,7 @@ func `explicit macOS SHIORI takes priority over dictionary signatures`(filename:
     #expect(descriptor?.runtimeRequirement == ShioriDescriptor.RuntimeRequirement.none)
 }
 
-@Test func `unknown DLL records Wine compatibility requirement`() throws {
+@Test func `unknown DLL offers the bundled host or Wine`() throws {
     let directory = FileManager.default.temporaryDirectory
         .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -87,7 +87,7 @@ func `explicit macOS SHIORI takes priority over dictionary signatures`(filename:
     )
 
     #expect(descriptor?.id == "external-windows-shiori")
-    #expect(descriptor?.runtimeRequirement == .wine)
+    #expect(descriptor?.runtimeRequirement == .bundledHostOrWine)
 }
 
 @Test(arguments: [("konoka.ini", "konoka"), ("mae_corpus.txt", "mae"), ("dnproxy.ini", "dnproxy"), ("dnproxy.dll.config", "dnproxy"), ("ghost.asproj", "aosora"), ("hitomi.ini", "hitomi"), ("hisuiconf.xml", "hisui"), ("pasta.toml", "pasta")])

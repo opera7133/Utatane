@@ -4,16 +4,27 @@ import Foundation
 import UtataneCore
 
 public struct WindowsEmulatedDLLSettings: Sendable {
-    private let python: URL
     private let helper: URL
     private let saori: [String: String]
     private let shiori: [String: String]
+    private let usesSavedApprovals: Bool
 
-    public init?(environment: [String: String], helper: URL) {
-        guard let python = environment["UTATANE_WINDOWS_DLL_PYTHON"] ?? environment["UTATANE_WINDOWS_SAORI_PYTHON"],
-              python.hasPrefix("/") else { return nil }
-        self.python = URL(filePath: python)
-        self.helper = helper
+    public init?(bundledHelper: URL, approvals: WindowsDLLApprovals) {
+        guard !approvals.entries.isEmpty else { return nil }
+        helper = bundledHelper
+        usesSavedApprovals = true
+        func grants(_ role: WindowsDLLApproval.Role) -> [String: String] {
+            Dictionary(approvals.entries.filter { $0.role == role }.map { ($0.path, $0.digest) }, uniquingKeysWith: { _, latest in latest })
+        }
+        shiori = grants(.shiori)
+        saori = grants(.saori)
+        guard helperAvailable else { return nil }
+    }
+
+    public init?(environment: [String: String]) {
+        guard let path = environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"], path.hasPrefix("/") else { return nil }
+        helper = URL(filePath: path)
+        usesSavedApprovals = false
         saori = Self.manifest(environment["UTATANE_WINDOWS_SAORI_APPROVALS"]) ?? [:]
         shiori = Self.manifest(environment["UTATANE_WINDOWS_SHIORI_APPROVALS"]) ?? [:]
         if saori.isEmpty, shiori.isEmpty {
@@ -35,38 +46,60 @@ public struct WindowsEmulatedDLLSettings: Sendable {
     }
 
     public func approvesSaori(_ dll: URL) -> Bool {
-        saori[dll.resolvingSymlinksInPath().path] != nil
+        let file = dll.resolvingSymlinksInPath()
+        guard let digest = saori[file.path] else { return false }
+        return !usesSavedApprovals || WindowsDLLApproval.matches(file, digest: digest)
     }
 
     public func openSaori(_ dll: URL) throws -> WindowsEmulatedSaori {
         try WindowsEmulatedSaori(transport: open(dll, approvals: saori))
     }
 
-    public func openApprovedShiori(_ dll: URL, masterDirectory: URL, charset: String, stateDirectory: URL? = nil) throws -> WindowsEmulatedShiori? {
+    private var helperAvailable: Bool {
+        FileManager.default.isExecutableFile(atPath: helper.path) &&
+            (try? helper.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    }
+
+    private static func validDigest(_ digest: String) -> Bool {
+        digest.utf8.count == 64 && digest.utf8.allSatisfy { (48 ... 57).contains($0) || (97 ... 102).contains($0) }
+    }
+
+    private func selectedShiori(_ dll: URL, masterDirectory: URL) -> URL? {
         let canonical = dll.resolvingSymlinksInPath()
         guard canonical.pathExtension.lowercased() == "dll",
               canonical.path.hasPrefix(masterDirectory.resolvingSymlinksInPath().path + "/"),
-              shiori[canonical.path] != nil else { return nil }
+              let digest = shiori[canonical.path],
+              !usesSavedApprovals || WindowsDLLApproval.matches(canonical, digest: digest) else { return nil }
+        return canonical
+    }
+
+    /// For the module picker only. The child still hashes the bytes it actually loads.
+    public func isConfiguredShiori(_ dll: URL, masterDirectory: URL) -> Bool {
+        guard let canonical = selectedShiori(dll, masterDirectory: masterDirectory),
+              let digest = shiori[canonical.path], Self.validDigest(digest), helperAvailable else { return false }
+        return (try? canonical.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    }
+
+    public func openApprovedShiori(_ dll: URL, masterDirectory: URL, charset: String, stateDirectory: URL? = nil) throws -> WindowsEmulatedShiori? {
+        guard let canonical = selectedShiori(dll, masterDirectory: masterDirectory) else { return nil }
         guard LegacyTextDecoder.encoding(named: charset) != nil else {
             throw WindowsShioriProcessError.requestEncodingFailed
         }
-        return try WindowsEmulatedShiori(transport: open(canonical, approvals: shiori, stateDirectory: stateDirectory), charset: charset)
+        return try WindowsEmulatedShiori(transport: open(canonical, approvals: shiori, stateDirectory: stateDirectory, includeContent: true), charset: charset)
     }
 
-    private func open(_ dll: URL, approvals: [String: String], stateDirectory: URL? = nil) throws -> WindowsEmulatedDLLTransport {
+    private func open(_ dll: URL, approvals: [String: String], stateDirectory: URL? = nil, includeContent: Bool = false) throws -> WindowsEmulatedDLLTransport {
         let canonical = dll.resolvingSymlinksInPath()
-        guard let digest = approvals[canonical.path], digest.utf8.count == 64,
-              digest.utf8.allSatisfy({ (48 ... 57).contains($0) || (97 ... 102).contains($0) })
+        guard let digest = approvals[canonical.path], Self.validDigest(digest)
         else { throw WindowsEmulatedDLLError.helper("Missing or invalid DLL SHA-256 approval") }
-        guard FileManager.default.isExecutableFile(atPath: python.path),
-              FileManager.default.isReadableFile(atPath: helper.path)
-        else { throw WindowsEmulatedDLLError.helper("Configured Python or bundled Windows DLL helper is unavailable") }
+        guard helperAvailable
+        else { throw WindowsEmulatedDLLError.helper("Configured native Windows DLL helper is unavailable") }
         // Guest file names stay inside the helper. State is isolated per canonical path and approved image.
         let state = stateDirectory.map { directory in
             let key = SHA256.hash(data: Data((canonical.path + "\0" + digest).utf8)).map { String(format: "%02x", $0) }.joined()
             return directory.appending(path: "windows-shiori-\(key).json")
         }
-        return try WindowsEmulatedDLLTransport(python: python, helper: helper, dll: canonical, digest: digest, state: state)
+        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, state: state, includeContent: includeContent)
     }
 }
 
@@ -125,13 +158,13 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
 
     private let state: URL?
 
-    fileprivate init(python: URL, helper: URL, dll: URL, digest: String, state: URL?) throws {
+    fileprivate init(helper: URL, dll: URL, digest: String, state: URL?, includeContent: Bool) throws {
         self.state = state
         let requests = Pipe(), replies = Pipe()
         input = requests.fileHandleForWriting
         output = replies.fileHandleForReading
-        process.executableURL = python
-        process.arguments = ["-I", "-B", helper.path, dll.path, digest] + (state == nil ? [] : ["--state"])
+        process.executableURL = helper
+        process.arguments = [dll.path, digest] + (state == nil ? [] : ["--state"]) + (includeContent ? ["--content"] : [])
         process.environment = ["PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = helper.deletingLastPathComponent()
         process.standardInput = requests

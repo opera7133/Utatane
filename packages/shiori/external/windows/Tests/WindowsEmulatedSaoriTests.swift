@@ -13,10 +13,7 @@ struct WindowsEmulatedSaoriTests {
         let environment = ProcessInfo.processInfo.environment
         let source = try URL(filePath: #require(environment["UTATANE_EMULATED_SAORI_TEST_DLL"]))
         let misaka = try URL(filePath: #require(environment["UTATANE_EMULATED_SAORI_TEST_MISAKA"]))
-        let python = try #require(environment["UTATANE_WINDOWS_DLL_PYTHON"] ?? environment["UTATANE_WINDOWS_SAORI_PYTHON"])
-        let repository = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../../..").standardizedFileURL
-        let helper = repository.appending(path: "tools/windows-saori-host/utatane-windows-saori-host.py")
+        let helper = try #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"])
         let root = FileManager.default.temporaryDirectory.appending(path: "utatane-emulated-saori-\(UUID())")
         let master = root.appending(path: "ghost/master")
         let directory = master.appending(path: "saori")
@@ -32,9 +29,9 @@ struct WindowsEmulatedSaoriTests {
         let canonical = dll.resolvingSymlinksInPath()
         try JSONEncoder().encode([canonical.path: digest]).write(to: approvals)
         let settings = try #require(WindowsEmulatedDLLSettings(environment: [
-            "UTATANE_WINDOWS_SAORI_PYTHON": python,
+            "UTATANE_WINDOWS_DLL_NATIVE_HOST": helper,
             "UTATANE_WINDOWS_SAORI_APPROVALS": approvals.path
-        ], helper: helper))
+        ]))
         #expect(settings.approvesSaori(dll))
         #expect(!settings.approvesSaori(directory.appending(path: "other.dll")))
         let store = AppLogStore()

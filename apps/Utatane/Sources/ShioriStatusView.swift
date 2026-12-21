@@ -33,6 +33,7 @@ struct ShioriStatusView: View {
         return switch descriptor.runtimeRequirement {
         case .configuredExecutable: "外部ランタイムが必要"
         case .wine: "Wineが必要"
+        case .bundledHostOrWine: "内蔵ホストまたはWine"
         case .none:
             switch descriptor.provisioning {
             case .included: "内蔵"

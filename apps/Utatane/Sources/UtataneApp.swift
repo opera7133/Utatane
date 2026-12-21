@@ -3495,9 +3495,7 @@ private struct UtataneRootView: View {
     }
 
     private var emulatedDLLSettings: WindowsEmulatedDLLSettings? {
-        Bundle.main.url(forResource: "utatane-windows-saori-host", withExtension: "py").flatMap {
-            WindowsEmulatedDLLSettings(environment: ProcessInfo.processInfo.environment, helper: $0)
-        }
+        ContentRoot.windowsDLLSettings
     }
 
     private func nativeSaoriRegistry(for masterDirectory: URL, onEvent: (@Sendable (InternalSaoriEvent) -> Void)? = nil) -> NativeSaoriRegistry {
@@ -5967,7 +5965,7 @@ private struct UtataneRootView: View {
         do { _ = try GhostModuleDeclaration.read(from: master) }
         catch { lines.append("ERROR: Invalid or unreadable utatane-modules.json: \(error)") }
         let hasSelection = (try? GhostShioriSelectionStore().selection(for: ghost.id)) != nil
-        let pending = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: support, catalog: diagnosticModuleCatalog)
+        let pending = ContentRoot.moduleRequirements.unresolved(for: ghost, applicationSupportURL: support, catalog: diagnosticModuleCatalog)
             .filter { !hasSelection || $0.kind.lowercased() != "shiori" }
         let plan = diagnosticModuleCatalog.map { ModuleInstallPlan(moduleIDs: pending.map(\.id), catalog: $0, inventory: .init(applicationSupportURL: support), requiredKinds: Dictionary(pending.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })) }
         if let plan, !plan.moduleIDs.isEmpty {
@@ -6001,7 +5999,7 @@ private struct UtataneRootView: View {
             }
         }
         lines.append("Catalog: " + (diagnosticModuleCatalog == nil ? "not checked in this app session" : "signature verified in this app session"))
-        lines.append("Install / retry: switch to this ghost, or open the module catalog. Native macOS SAORI uses dylib; Windows DLLs can use the experimental helper with explicit approval or a configured Wine host.")
+        lines.append("Install / retry: switch to this ghost, or open the module catalog. Native macOS SAORI uses dylib. Windows DLLs can use the bundled helper with explicit approval or a configured Wine host.")
         return lines.joined(separator: "\n")
     }
 
@@ -8827,7 +8825,7 @@ private struct UtataneRootView: View {
         isResolvingGhostModules = true
         defer { isResolvingGhostModules = false }
         let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Utatane")
-        let scanner = GhostModuleRequirements()
+        let scanner = ContentRoot.moduleRequirements
         for ghost in ghosts {
             do { _ = try GhostModuleDeclaration.read(from: ghost.rootDirectory.appending(path: "ghost/master")) }
             catch {
@@ -8869,17 +8867,26 @@ private struct UtataneRootView: View {
             let manual = pending.filter { !downloadable.contains($0.id) }
             let canUseWine = pending.allSatisfy { $0.sourceDLLURL.flatMap { ContentRoot.windowsDLLConfiguration(for: $0) } != nil }
             let affectedIDs = ghosts.filter { !scanner.unresolved(for: $0, applicationSupportURL: supportURL, catalog: catalog).isEmpty }.map(\.id.standardizedFileURL)
+            // Build grants per file before catalog IDs are coalesced across ghosts.
+            let grants = ContentRoot.windowsDLLCandidates(ghosts, explicit: explicitlySelected,
+                                                          scanner: scanner, support: supportURL, catalog: catalog)
             var lines = pending.map { requirement in
                 let reason = downloadable.contains(requirement.id)
                     ? String(localized: "まとめて導入できる")
                     : moduleRequirementReason(plan?.unavailable.first { $0.id == requirement.id }?.reason)
                 return "\(requirement.kind): \(requirement.displayName) — \(reason)"
             }
-            if let fetchFailure {
+            if let fetchFailure, grants.isEmpty {
                 lines.append(fetchFailure)
             }
             let alert = NSAlert()
-            alert.messageText = String(localized: "このゴーストに必要なモジュールがありません")
+            if grants.isEmpty {
+                alert.messageText = String(localized: "このゴーストに必要なモジュールがありません")
+            } else {
+                alert.messageText = String(localized: "ゴーストに付属のWindows版を使いますか？")
+                lines = grants.map { "\($0.ghostName) — \($0.role.rawValue) · \(URL(filePath: $0.path).lastPathComponent)" }
+                lines.append(String(localized: "Wineは不要です。DLLはこのMac上で動作します。配布元と内容を信頼できる場合だけ許可してください。DLLの変更時は再確認します。"))
+            }
             alert.informativeText = lines.joined(separator: "\n")
             var actions: [String] = []
             func button(_ action: String, _ title: String) {
@@ -8888,19 +8895,42 @@ private struct UtataneRootView: View {
             if !downloadable.isEmpty {
                 button("download", String(localized: "まとめてダウンロード"))
             }
+            if !grants.isEmpty {
+                button("bundled", String(localized: "Windows版を許可して使う"))
+                // Return should never authorize execution of downloaded code.
+                alert.buttons.last?.keyEquivalent = ""
+            }
             if canUseWine {
                 button("wine", String(localized: "Wineで起動"))
             }
-            if !manual.isEmpty {
+            if !manual.isEmpty, grants.isEmpty || catalog != nil {
                 button("manual", String(localized: "手動導入の手順"))
             }
-            if catalog == nil {
+            if catalog == nil, grants.isEmpty {
                 button("retry", String(localized: "再試行"))
             }
             button("cancel", String(localized: "起動しない"))
+            alert.buttons.last?.keyEquivalent = "\u{1b}"
+            if !grants.isEmpty, downloadable.isEmpty {
+                alert.window.defaultButtonCell = nil
+            }
             let answer = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard actions.indices.contains(answer) else { return false }
             switch actions[answer] {
+            case "bundled":
+                do {
+                    guard grants == ContentRoot.windowsDLLCandidates(ghosts, explicit: explicitlySelected,
+                                                                     scanner: scanner, support: supportURL, catalog: catalog)
+                    else { continue }
+                    var saved = ContentRoot.windowsDLLApprovals
+                    saved.allow(grants)
+                    try UserDefaults.standard.set(saved.encoded(), forKey: WindowsDLLApprovals.preferenceKey)
+                    winePreferredGhostIDs.subtract(affectedIDs)
+                    return true
+                } catch {
+                    showError(error.localizedDescription)
+                    return false
+                }
             case "wine": winePreferredGhostIDs.formUnion(affectedIDs); return true
             case "manual": openModuleInstallationInstructions(); return false
             case "retry": continue
@@ -9024,7 +9054,7 @@ private struct UtataneRootView: View {
         let contentSources = ContentRoot.contentSourceStore.sources
         let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Utatane")
-        let moduleScanner = GhostModuleRequirements()
+        let moduleScanner = ContentRoot.moduleRequirements
 
         for ghost in model.ghosts {
             let missingModules = moduleScanner.unresolved(for: ghost, applicationSupportURL: supportURL)
@@ -10406,6 +10436,62 @@ private final class DebugWindowReaderView: NSView {
 }
 
 enum ContentRoot {
+    static var windowsDLLApprovals: WindowsDLLApprovals {
+        WindowsDLLApprovals(data: UserDefaults.standard.data(forKey: WindowsDLLApprovals.preferenceKey) ?? Data())
+    }
+
+    private static var bundledWindowsHost: URL? {
+        // An explicit developer configuration stays separate from interactive approvals.
+        let environment = ProcessInfo.processInfo.environment
+        let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/utatane-windows-dll-host")
+        guard environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"] == nil,
+              FileManager.default.isExecutableFile(atPath: helper.path) else { return nil }
+        return helper
+    }
+
+    static var windowsDLLSettings: WindowsEmulatedDLLSettings? {
+        if let helper = bundledWindowsHost {
+            return WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: windowsDLLApprovals)
+        }
+        return WindowsEmulatedDLLSettings(environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func windowsDLLCandidates(_ ghosts: [InstalledGhost], explicit: Set<URL>, scanner: GhostModuleRequirements,
+                                     support: URL, catalog: SignedModuleCatalog?) -> [WindowsDLLApproval]
+    {
+        guard bundledWindowsHost != nil else { return [] }
+        var grants: [WindowsDLLApproval] = []
+        for ghost in ghosts {
+            let master = ghost.rootDirectory.appending(path: "ghost/master")
+            let pending = scanner.unresolved(for: ghost, applicationSupportURL: support, catalog: catalog)
+                .filter { !explicit.contains(ghost.id) || $0.kind != "SHIORI" }
+            // Windows SHIORI cannot call back into the app's SAORI registry.
+            if pending.contains(where: { $0.kind == "SAORI" }),
+               pending.contains(where: { $0.kind == "SHIORI" }) ||
+               (!explicit.contains(ghost.id) && shioriModuleURL(for: ghost).map { windowsDLLSettings?.isConfiguredShiori($0, masterDirectory: master) == true } == true)
+            {
+                return []
+            }
+            for requirement in pending {
+                guard let file = requirement.sourceDLLURL,
+                      let role = WindowsDLLApproval.Role(rawValue: requirement.kind),
+                      role != .shiori || ghost.shioriMacOSFilename == nil,
+                      let grant = WindowsDLLApproval(dll: file, master: master, role: role, ghostName: ghost.name)
+                else { return [] }
+                grants.append(grant)
+            }
+        }
+        return grants
+    }
+
+    static var moduleRequirements: GhostModuleRequirements {
+        let settings = windowsDLLSettings
+        return GhostModuleRequirements(
+            configuredWindowsShiori: { settings?.isConfiguredShiori($0, masterDirectory: $1) == true },
+            configuredWindowsSaori: { settings?.approvesSaori($0) == true }
+        )
+    }
+
     static var contentDirectory: URL {
         if let override = ProcessInfo.processInfo.environment["UTATANE_CONTENT_ROOT"],
            !override.isEmpty

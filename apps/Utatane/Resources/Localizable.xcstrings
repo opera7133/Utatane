@@ -3365,31 +3365,31 @@
         }
       }
     },
-    "Windows DLLです。対応するmacOS用モジュール、設定済みのWine、または開発者向け試験ホストが必要です。" : {
+    "Windows DLLです。起動時に対応するDLLの実行を許可するか、macOS用モジュールまたはWineを利用できます。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This Windows DLL requires a compatible macOS module, a configured Wine installation, or the experimental developer host."
+            "value" : "This is a Windows DLL. Allow a compatible DLL at startup, or use a macOS module or Wine."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windows DLL입니다. 호환되는 macOS 모듈, 설정된 Wine 또는 개발자용 시험 호스트가 필요합니다."
+            "value" : "Windows DLL입니다. 시작할 때 호환되는 DLL을 허용하거나 macOS 모듈 또는 Wine을 사용하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这是 Windows DLL。需要兼容的 macOS 模块、已配置的 Wine 或开发者试验主机。"
+            "value" : "这是 Windows DLL。可在启动时允许运行兼容的 DLL，或使用 macOS 模块或 Wine。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這是 Windows DLL。需要相容的 macOS 模組、已設定的 Wine 或開發者試驗主機。"
+            "value" : "這是 Windows DLL。可在啟動時允許執行相容的 DLL，或使用 macOS 模組或 Wine。"
           }
         }
       }
@@ -3452,6 +3452,64 @@
         }
       }
     },
+    "Windows版DLLの実行許可" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL Permissions"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL 실행 권한"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL 运行权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows DLL 執行權限"
+          }
+        }
+      }
+    },
+    "Windows版を許可して使う" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow and Use Windows Version"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 버전 허용 및 사용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许并使用 Windows 版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許並使用 Windows 版本"
+          }
+        }
+      }
+    },
     "Wineが必要" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3506,6 +3564,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 Wine 啟動"
+          }
+        }
+      }
+    },
+    "Wineは不要です。DLLはこのMac上で動作します。配布元と内容を信頼できる場合だけ許可してください。DLLの変更時は再確認します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wine is optional. The DLL runs on this Mac. Allow it only if you trust the source and contents. You’ll be asked again if the DLL changes."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wine 없이 이 Mac에서 DLL이 실행됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需 Wine。DLL 将在这台 Mac 上运行。请仅在信任来源和内容时允许。DLL 更改后会再次询问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無需 Wine。DLL 將在這台 Mac 上執行。請只在信任來源和內容時允許。DLL 變更後會再次詢問。"
           }
         }
       }
@@ -6493,6 +6580,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "依類型從多個資料夾載入 Ghost 等內容。"
+          }
+        }
+      }
+    },
+    "ゴーストに付属のWindows版を使いますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the Windows version included with this ghost?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고스트에 포함된 Windows 버전을 사용할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要使用伺服角色附带的 Windows 版本吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要使用角色隨附的 Windows 版本嗎？"
           }
         }
       }
@@ -11195,6 +11311,35 @@
         }
       }
     },
+    "内蔵ホストまたはWine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in Host or Wine"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장 호스트 또는 Wine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置宿主或 Wine"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建宿主或 Wine"
+          }
+        }
+      }
+    },
     "再導入" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12873,6 +13018,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已識別的SHIORI"
+          }
+        }
+      }
+    },
+    "対応するDLLはゴーストの起動時に許可できます。取り消しは次回の読み込みから有効です。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow compatible DLLs when a ghost starts. Revoking permission takes effect on the next load."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고스트를 시작할 때 호환되는 DLL을 허용할 수 있습니다. 취소는 다음 로드부터 적용됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在角色启动时允许运行兼容的 DLL。撤销权限将在下次加载时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在角色啟動時允許執行相容的 DLL。撤銷權限將於下次載入時生效。"
           }
         }
       }
@@ -17426,6 +17600,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定頁面"
+          }
+        }
+      }
+    },
+    "許可を取り消す" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke Permission"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한 취소"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤銷權限"
           }
         }
       }

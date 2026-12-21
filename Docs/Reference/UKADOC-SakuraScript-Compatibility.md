@@ -257,7 +257,7 @@ SakuraScript以外の仕様について、対応を進める領域をまとめ�
 | SSTP/1.x | ✅ | localhost Socket／HTTPのportable coreを実装。SEND、NOTIFY、COMMUNICATE、EXECUTE、GIVE、ゴースト指定、IfGhost、nobreak、情報取得・Cookie・Property・Archive系commandに対応。詳細は[UKADOC-SSTP-Compatibility.md](UKADOC-SSTP-Compatibility.md) |
 | SAORI/1.0 | 🟡 | 改修版SHIORI経由の内蔵SAORI（機能一覧・Describeによる引数/候補の照会・正規化・乱数・日時計算・データ変換・gzip/zlib/deflate・MediaInfo・CRC32/Adler32を含む文字列/ファイルのDigest・HMAC・Compare）と非同期イベントを実装。Windows名のタイムゾーン、暗号化等は未対応。SSU等の既存ネイティブ互換も維持。Windows Direct SSTP互換ではない |
 | HEADLINE/2.0 | 🟡 | native `config.txt` とWine DLL fallback。全応答差異は未照合 |
-| DLL規格 | 🟡 | SHIORIはnative実装と限定Wine経路。一般Windows DLLは対象外 |
+| DLL規格 | 🟡 | SHIORI・SAORIはmacOS版に加え、利用者が許可した一部のWindows DLLを別プロセスで実行可能。Wine経由は別途設定 |
 | FMO / MUTEX | 🟡 | SSTP `GetFMO`と[macOSのFMO](UKADOC-SSTP-Compatibility.md#macosのfmoとreadfmo)で起動中ゴーストの名前・パス・サーフェスを公開。Windows共有メモリ・MUTEX・HWND互換は対象外 |
 | Web関連 | 🟡 | homeurl更新、RSS/Atom、SSTP over HTTP中心。全仕様未照合 |
 | Property System | 🟡 | 大文字小文字を無視する値解決、組み込みsystem/baseware値、動的な値登録、書込可否管理をコアに実装。SakuraScript・ゴースト一覧・UI状態との接続は未完 |

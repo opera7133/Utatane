@@ -96,6 +96,18 @@ private func yayaDLLVersionFixture(_ major: Int) -> Data {
     """.utf8))
     let scanner = GhostModuleRequirements()
     #expect(Set(scanner.unresolved(for: ghost, applicationSupportURL: managed).map(\.kind)) == ["SHIORI", "SAORI"])
+    let configured = GhostModuleRequirements { dll, directory in
+        directory.standardizedFileURL.path == master.standardizedFileURL.path &&
+            dll.standardizedFileURL.path == master.appending(path: "minato.dll").standardizedFileURL.path
+    }
+    #expect(configured.unresolved(for: ghost, applicationSupportURL: managed).map(\.kind) == ["SAORI"])
+    #expect(configured.missing(for: ghost, in: catalog, applicationSupportURL: managed).map(\.id) == ["saori-cpuid"])
+    let allowed = GhostModuleRequirements(configuredWindowsSaori: { $0.lastPathComponent == "saori_cpuid.dll" })
+    #expect(allowed.unresolved(for: ghost, applicationSupportURL: managed).map(\.kind) == ["SHIORI"])
+    #expect(allowed.needsCatalogDiscovery(for: ghost, applicationSupportURL: managed))
+    try FileManager.default.removeItem(at: master.appending(path: "unrelated.dll"))
+    #expect(!allowed.needsCatalogDiscovery(for: ghost, applicationSupportURL: managed))
+    try Data().write(to: master.appending(path: "unrelated.dll"))
     #expect(Set(scanner.missing(for: ghost, in: catalog, applicationSupportURL: managed).map(\.id))
         == ["minato", "saori-cpuid"])
     let limitedCatalog = try JSONDecoder().decode(SignedModuleCatalog.self, from: Data("""

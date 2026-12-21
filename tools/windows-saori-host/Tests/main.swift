@@ -1,0 +1,371 @@
+import CryptoKit
+import Foundation
+
+func expect(_ condition: @autoclosure () throws -> Bool, line: Int = #line) throws {
+    if try !condition() {
+        throw HostError("failed test at line \(line)")
+    }
+}
+
+func reject(_ action: () throws -> Void, line: Int = #line) throws {
+    do { try action() }
+    catch is HostError { return }
+    throw HostError("expected rejection at line \(line)")
+}
+
+func testState() throws {
+    let fs = VirtualFiles()
+    try fs.restore(Data(#"{"記録.dat":"AP8=","trace.log":"AA=="}"#.utf8))
+    let restored = VirtualFiles()
+    try restored.restore(fs.snapshot())
+    try expect(restored.entries.count == 1)
+    try expect(restored.entries["記録.dat"]?.data == Data([0, 255]))
+    for invalid in [#"{"../a":""}"#, #"{"..\\a":""}"#, #"{"C:a":""}"#, #"{"a":"@@@"}"#, "[]", "{"] {
+        try reject { try fs.restore(Data(invalid.utf8)) }
+    }
+    let original = VirtualFiles.File(Data("old".utf8))
+    fs.entries = ["save": original]
+    try expect(fs.copy("save", "save.bak", exclusive: false) == 0)
+    original.data.removeAll()
+    try expect(fs.entries["save.bak"]?.data == Data("old".utf8))
+    try expect(fs.copy("save", "..\\outside", exclusive: false) != 0)
+    try expect(VirtualFiles.path("C:\\Windows\\file.txt") == nil)
+    try expect(VirtualFiles.path("\\\\?\\C:\\Utatane\\SAORI\\.\\Save") == "save")
+    original.data = Data(count: Int(maxFrame))
+    try reject { _ = try fs.snapshot() }
+}
+
+func testContent(_ run: (VirtualFiles) throws -> Void) throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let master = root.appending(path: "module")
+    let dict = master.appending(path: "Dic/日本語")
+    try fm.createDirectory(at: dict, withIntermediateDirectories: true)
+    let payload = Data("abc".utf8)
+    let original = dict.appending(path: "Start.LUA")
+    try payload.write(to: original)
+    try Data().write(to: dict.appending(path: "End.lua"))
+    try Data().write(to: dict.appending(path: ".hidden"))
+    try Data().write(to: dict.appending(path: "engine.dll"))
+    let outside = root.appending(path: "outside")
+    try payload.write(to: outside)
+    try fm.createSymbolicLink(at: dict.appending(path: "link"), withDestinationURL: outside)
+    try fm.createSymbolicLink(at: master.appending(path: "parent"), withDestinationURL: root)
+    try fm.linkItem(at: outside, to: dict.appending(path: "hardlink"))
+    let fs = VirtualFiles()
+    let fd = try VirtualFiles.openRoot(master)
+    defer { close(fd) }
+    try fs.mount(fd)
+    try expect(fs.resources.count == 2)
+    try expect(fs.file("dic\\日本語\\start.lua")?.data == payload)
+    try expect(VirtualFiles.path(directory + "\\Dic/日本語/Start.LUA") == "dic\\日本語\\start.lua")
+    for bad in ["../x", "dic/../../x", "C:\\Users\\file", "\\\\remote\\share", "/etc/passwd", "X:foo", "file:stream", "bad\0name"] {
+        try expect(VirtualFiles.path(bad) == nil)
+    }
+    try expect(fs.createDirectory("profile/save") == 3)
+    try expect(fs.createDirectory("profile") == 0)
+    try expect(fs.createDirectory("PROFILE") == 183)
+    try expect(fs.createDirectory("profile/save") == 0)
+    try expect(fs.copy("dic/日本語/start.lua", "profile/save/data", exclusive: true) == 0)
+    try expect(fs.copy("profile/save/data", "dic/日本語/start.lua", exclusive: false) == 5)
+    let records = try fs.snapshot()
+    let restored = VirtualFiles()
+    try restored.restore(records)
+    try expect(restored.entries.count == 1 && restored.file("profile\\save\\data")?.data == payload)
+    try expect(restored.folders.contains("profile\\save") && !restored.folders.contains("dic"))
+    for bad in [#"{"unknown\\file":""}"#, #"{"profile\\":"QQ=="}"#, #"{"dic\\日本語\\start.lua":"AA=="}"#, #"{"x\\":"","x":""}"#] {
+        try reject { try fs.restore(Data(bad.utf8)) }
+    }
+    try run(fs)
+    try expect(try Data(contentsOf: original) == payload)
+    try expect(!fm.fileExists(atPath: master.appending(path: "profile").path))
+}
+
+func testListing(_ fs: VirtualFiles) throws {
+    let search = fs.find(directory + "Dic\\日本語\\*.lua", directoriesOnly: false)
+    guard let search else { throw HostError("expected a directory listing") }
+    try expect(fs.next(search)?.0 == "End.lua")
+    try expect(fs.next(search)?.0 == "Start.LUA")
+    try expect(fs.next(search) == nil && fs.endSearch(search))
+    try expect(fs.find("../*", directoriesOnly: false) == nil)
+    try expect(fs.find("Dic/日本語/*.lua", directoriesOnly: true) == nil)
+}
+
+#if NATIVE
+    func testAPI(_ vm: VM) throws {
+        try testContent { fs in
+            vm.files = fs
+            let dest = try vm.allocate(640)
+            let path = try vm.copy(utf16("dic/日本語/start.lua\0"))
+            let handle = try vm.invoke(.CreateFileW, [path, 0x8000_0000, 0, 0, 3, 0, 0])
+            try expect(handle != Word.max)
+            try expect(try vm.invoke(.ReadFile, [handle, dest, 3, dest + 8, 0]) == 1)
+            try expect(try vm.read(dest, 3) == Data("abc".utf8))
+            try expect(try vm.invoke(.WriteFile, [handle, dest, 3, dest + 8, 0]) == 0)
+            try expect(try vm.invoke(.SetEndOfFile, [handle]) == 0)
+            try expect(try vm.invoke(.CreateFileW, [path, 0x4000_0000, 0, 0, 2, 0, 0]) == Word.max)
+            try expect(try vm.invoke(.SetFilePointerEx, [handle, Word.max, dest, 2]) == 1)
+            try expect(try vm.number(dest, 8) == 2)
+            try expect(try vm.invoke(.CloseHandle, [handle]) == 1)
+            let pattern = try vm.copy(utf16("dic/日本語/Sta?t.*\0"))
+            let search = try vm.invoke(.FindFirstFileExW, [pattern, 1, dest, 0, 0, 0])
+            try expect(search != Word.max)
+            try expect(try vm.string(dest + 44, wide: true) == "Start.LUA")
+            try expect(try vm.number(dest + 32) == 3)
+            try expect(try vm.invoke(.FindNextFileW, [search, dest]) == 0 && vm.lastError == 18)
+            try expect(try vm.invoke(.FindClose, [search]) == 1)
+            let ticks: Word = 116_444_736_001_230_000
+            try vm.write(dest, bytes(ticks, 8))
+            try expect(try vm.invoke(.FileTimeToSystemTime, [dest, dest + 8]) == 1)
+            try expect(try vm.number(dest + 8, 2) == 1970)
+            try expect(try vm.invoke(.SystemTimeToFileTime, [dest + 8, dest + 24]) == 1)
+            try expect(try vm.number(dest + 24, 8) == ticks)
+            try vm.write(dest, bytes(.max, 8))
+            try expect(try vm.invoke(.FileTimeToSystemTime, [dest, dest + 8]) == 0)
+            try expect(try vm.invoke(.QueryPerformanceFrequency, [dest]) == 1)
+            try expect(try vm.number(dest, 8) == 10_000_000)
+        }
+    }
+#endif
+
+/// One section and a single export. The guest returns its input allocation unchanged.
+func fixture(_ wide: Bool) -> Data {
+    var data = Data(count: 1024)
+    func put(_ offset: Int, _ value: Word, _ width: Int = 4) {
+        data.replaceSubrange(offset ..< offset + width, with: bytes(value, Word(width)))
+    }
+    put(0, 0x5A4D, 2)
+    put(60, 64)
+    put(64, 0x4550)
+    put(68, wide ? 0x8664 : 0x14C, 2)
+    put(70, 1, 2)
+    put(84, wide ? 240 : 224, 2)
+    put(86, 0x2002, 2)
+    let opt = 88
+    put(opt, wide ? 0x20B : 0x10B, 2)
+    put(opt + (wide ? 24 : 28), 0x1000_0000, wide ? 8 : 4)
+    put(opt + 32, 4096)
+    put(opt + 36, 512)
+    put(opt + 56, 8192)
+    put(opt + 60, 512)
+    let dir = opt + (wide ? 112 : 96)
+    put(dir - 4, 16)
+    put(dir, 4096)
+    put(dir + 4, 80)
+    let section = dir + 128
+    put(section + 8, 512)
+    put(section + 12, 4096)
+    put(section + 16, 512)
+    put(section + 20, 512)
+    put(section + 36, 0x6000_0020)
+    put(512 + 20, 1)
+    put(512 + 24, 1)
+    put(512 + 28, 4096 + 40)
+    put(512 + 32, 4096 + 44)
+    put(512 + 36, 4096 + 48)
+    put(512 + 40, 4096 + 80)
+    put(512 + 44, 4096 + 52)
+    data.replaceSubrange(564 ..< 572, with: "request\0".utf8)
+    let echo: [UInt8] = wide ? [0x48, 0x89, 0xC8, 0xC3] : [0x8B, 0x44, 0x24, 4, 0xC2, 8, 0]
+    data.replaceSubrange(592 ..< 592 + echo.count, with: echo)
+    return data
+}
+
+func testPE(_ data: Data, _ wide: Bool) throws {
+    let pe = try PEImage(data)
+    try expect(pe.wide == wide && pe.exports["request"] == 0x1000_1050)
+    for n in [0, 63, 112, 511, 1023] {
+        try reject { _ = try PEImage(data.prefix(n)) }
+    }
+    let section = 88 + (wide ? 240 : 224)
+    for (offset, value) in [(88 + 56, Word.max), (section + 36, 0xE000_0020), (section + 20, 1023), (512 + 40, 8192), (512 + 44, 0xFFFF_FFFF)] {
+        var bad = data
+        bad.replaceSubrange(offset ..< offset + 4, with: bytes(value, 4))
+        try reject { _ = try PEImage(bad) }
+    }
+}
+
+/// A second synthetic layout exercises the relocated TLS template and import address table.
+func testDirectories(_ input: Data, _ wide: Bool) throws {
+    var data = input
+    let word = wide ? 8 : 4
+    let dir = 88 + (wide ? 112 : 96)
+    func put(_ offset: Int, _ value: Word, _ width: Int = 4) {
+        data.replaceSubrange(offset ..< offset + width, with: bytes(value, Word(width)))
+    }
+    put(dir + 8, 4096 + 96)
+    put(dir + 12, 40)
+    put(512 + 96, 4096 + 144)
+    put(512 + 108, 4096 + 176)
+    put(512 + 112, 4096 + 160)
+    put(512 + 144, 4096 + 192, word)
+    data.replaceSubrange(688 ..< 701, with: "KERNEL32.dll\0".utf8)
+    data.replaceSubrange(706 ..< 717, with: "GetVersion\0".utf8)
+    put(dir + 5 * 8, 4096 + 224)
+    put(dir + 5 * 8 + 4, 16)
+    put(512 + 224, 4096)
+    put(512 + 228, 16)
+    put(dir + 9 * 8, 4096 + 256)
+    put(dir + 9 * 8 + 4, 40)
+    for (i, offset) in [320, 322, 328].enumerated() {
+        let entry = 256 + i * word
+        put(512 + 232 + i * 2, Word((wide ? 0xA000 : 0x3000) + entry), 2)
+        put(512 + entry, 0x1000_1000 + Word(offset), word)
+    }
+    put(512 + 256 + 4 * word, 2)
+    put(512 + 320, 0x0201, 2)
+    var pe = try PEImage(data)
+    try expect(pe.template == Data([1, 2, 0, 0]))
+    try pe.bind { library, symbol in
+        try expect(library == "kernel32.dll" && symbol == "GetVersion")
+        return 0x100000
+    }
+    try expect(try pe.image.number(4096 + 160, pe.word) == 0x100000)
+    let flag: Word = 1 << (wide ? 63 : 31)
+    data.replaceSubrange(688 ..< 699, with: "WS2_32.dll\0".utf8)
+    put(512 + 144, flag | 115, word)
+    var ordinal = try PEImage(data)
+    try ordinal.bind { library, symbol in
+        try expect(library == "ws2_32.dll" && symbol == "#115")
+        return 0x100020
+    }
+    try expect(try ordinal.image.number(4096 + 160, ordinal.word) == 0x100020)
+    #if NATIVE
+        // An unused Winsock import is harmless. Jumping through its IAT entry must stop the guest.
+        let offline = try VM(data)
+        try offline.start()
+        try expect(try offline.request(Data([7])) == Data([7]))
+        try offline.close()
+        var calling = data
+        let iat = offline.base + 4096 + 160
+        let operand = wide ? iat - (offline.base + 4096 + 80 + 6) : iat
+        let jump = Data([0xFF, 0x25]) + bytes(operand, 4)
+        calling.replaceSubrange(592 ..< 598, with: jump)
+        let blocked = try VM(calling)
+        try blocked.start()
+        do {
+            _ = try blocked.request(Data([7]))
+            throw HostError("expected Winsock call rejection")
+        } catch let error as HostError where error.description == "unsupported Windows API: ws2_32.dll!#115" {}
+    #endif
+    for bad in [flag | 0x10001, flag - 1] {
+        put(512 + 144, bad, word)
+        var invalid = try PEImage(data)
+        try reject { try invalid.bind { _, _ in 0 } }
+    }
+    put(512 + 228, 0)
+    try reject { _ = try PEImage(data) }
+}
+
+#if NATIVE
+    func testHeap(_ vm: VM) throws {
+        let first = try vm.allocate(17)
+        let second = try vm.allocate(1)
+        try expect(first != 0 && first % 16 == 0 && second == first + 32)
+        try expect(try vm.invoke(.HeapSize, [1, 0, first]) == 17)
+        try vm.write(second, Data([71]))
+        let reserved = try vm.invoke(.VirtualAlloc, [0, 4097, 0x3000, 4])
+        try expect(reserved > second && reserved % 65536 == 0)
+        try expect(vm.memory[reserved] == 8192)
+        let gap = try vm.allocate(16)
+        try expect(gap == second + 16)
+        try expect(try vm.invoke(.VirtualFree, [reserved, 0, 0x8000]) == 1)
+        try expect(vm.release(gap) == 0)
+        try expect(vm.release(first) == 0)
+        try expect(try vm.number(second, 1) == 71)
+        try expect(vm.release(second) == 0)
+        let merged = try vm.allocate(65536 + 8192)
+        try expect(try merged == first && (vm.number(second, 1)) == 0)
+        try expect(vm.release(merged) == 0)
+        try expect(try vm.allocate(.max) == 0)
+    }
+
+    func testRuntime(_ vm: VM) throws {
+        let advapi = try vm.copy(utf16("Advapi32\0"))
+        let handle = try vm.invoke(.LoadLibraryExW, [advapi, 0, 0x800])
+        try expect(handle != 0)
+        try expect(try vm.invoke(.LoadLibraryExA, [vm.copy(Data("ADVAPI32.DLL\0".utf8)), 0, 0]) == handle)
+        let symbol = try vm.copy(Data("SystemFunction036\0".utf8))
+        try expect(try vm.invoke(.GetProcAddress, [handle, symbol]) == vm.thunk("advapi32.dll", "SystemFunction036"))
+        try expect(try vm.invoke(.GetProcAddress, [handle, 36]) == 0)
+        try expect(try vm.invoke(.GetProcAddress, [handle, vm.copy(Data("GetVersion\0".utf8))]) == 0)
+        try expect(try vm.invoke(.LoadLibraryA, [vm.copy(Data("ws2_32.dll\0".utf8))]) == 0)
+        try expect(try vm.invoke(.AreFileApisANSI, []) == 1)
+        try expect(try vm.invoke(.IsProcessorFeaturePresent, [10]) == (vm.wide ? 1 : 0))
+        let lock = try vm.allocate(vm.word)
+        _ = try vm.invoke(.InitializeSRWLock, [lock])
+        try expect(try vm.invoke(.TryAcquireSRWLockExclusive, [lock]) == 1)
+        try expect(try vm.invoke(.TryAcquireSRWLockExclusive, [lock]) == 0)
+        try reject { _ = try vm.invoke(.AcquireSRWLockExclusive, [lock]) }
+        _ = try vm.invoke(.ReleaseSRWLockExclusive, [lock])
+        _ = try vm.invoke(.AcquireSRWLockExclusive, [lock])
+        _ = try vm.invoke(.ReleaseSRWLockExclusive, [lock])
+        try reject { _ = try vm.invoke(.ReleaseSRWLockExclusive, [lock]) }
+    }
+
+    func testExecution(_ dll: Data) throws {
+        let vm = try VM(dll)
+        try vm.start()
+        try testHeap(vm)
+        let input = Data("日本語".utf8)
+        try expect(try vm.request(input) == input)
+        let lead = try vm.copy(Data([0x81]))
+        let dest = try vm.allocate(8)
+        try expect(try vm.invoke(.MultiByteToWideChar, [932, 1, lead, 1, dest, 4]) == 1)
+        try expect(try vm.number(dest, 2) == 0xFFFD)
+        try expect(try vm.invoke(.MultiByteToWideChar, [932, 8, lead, 1, dest, 4]) == 0 && vm.lastError == 1113)
+        try reject { _ = try vm.thunk("unknown.dll", "unknown") }
+        try reject { try vm.write(vm.base + 4096, Data([0])) }
+        try testAPI(vm)
+        try testRuntime(vm)
+        try vm.close()
+
+        let path = URL(filePath: CommandLine.arguments[2]).appending(path: "echo.dll")
+        try dll.write(to: path)
+        let hash = SHA256.hash(data: dll).map { String(format: "%02x", $0) }.joined()
+        func run(_ payload: Data, _ digest: String) throws -> Data {
+            let p = Process()
+            p.executableURL = URL(filePath: CommandLine.arguments[1])
+            p.arguments = [path.path, digest, "--state"]
+            p.environment = ["PATH": "/usr/bin:/bin"]
+            let incoming = Pipe(), outgoing = Pipe()
+            p.standardInput = incoming
+            p.standardOutput = outgoing
+            try p.run()
+            try incoming.fileHandleForWriting.write(contentsOf: payload)
+            try incoming.fileHandleForWriting.close()
+            let result = try outgoing.fileHandleForReading.readToEnd() ?? Data()
+            p.waitUntilExit()
+            try expect(p.terminationReason == .exit)
+            try expect(try result.number(0) == 0xFFFF_FFFF ? p.terminationStatus == 1 : p.terminationStatus == 0)
+            return result
+        }
+        let state = bytes(2, 4) + Data("{}".utf8)
+        let packet = bytes(Word(input.count), 4) + input
+        try expect(try run(state + packet, hash) == Data(count: 4) + packet + state)
+        try expect(try run(bytes(3, 4) + Data("{}".utf8), hash).number(0) == 0xFFFF_FFFF)
+        try expect(try run(state, String(repeating: "0", count: 64)).number(0) == 0xFFFF_FFFF)
+    }
+#endif
+
+do {
+    try testState()
+    try testContent(testListing)
+    for wide in [false, true] {
+        let image = fixture(wide)
+        try testPE(image, wide)
+        try testDirectories(image, wide)
+        #if NATIVE
+            try testExecution(image)
+        #endif
+    }
+    #if NATIVE
+        print("Passed PE32 and PE32+ execution, IPC, CP932, approval, state and parser checks")
+    #else
+        print("Passed PE32 and PE32+ parser and virtual state checks")
+    #endif
+} catch {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    exit(1)
+}

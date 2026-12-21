@@ -491,7 +491,7 @@ SakuraScriptによる時間指定の移動中は約100ミリ秒ごとと移動�
 
 ## 外部SHIORIの旧電文（部分対応）
 
-[旧仕様書](https://usada.sakura.vg/contents/shiori.html)と[shiori.version](https://github.com/ukatech/ukadoc-spec/blob/main/descript/ghost/descript-txt/shiori.version.md)を参照。外部の共通ホスト、Wine、Windows DLL試験ホストではゴーストごとの指定を優先し、省略時は実際の要求を3.0で送ります。SHIORI/2.0〜2.6の400応答を受けると、その要求から該当バージョンへ切り替えます。明示的な3.0指定には従来の400時の単発再試行を残しています。400を返さない旧栞では shiori.version の指定が必要です。
+[旧仕様書](https://usada.sakura.vg/contents/shiori.html)と[shiori.version](https://github.com/ukatech/ukadoc-spec/blob/main/descript/ghost/descript-txt/shiori.version.md)を参照。外部の共通ホスト、Wine、同梱のWindows DLLホストではゴーストごとの指定を優先し、省略時は実際の要求を3.0で送ります。SHIORI/2.0〜2.6の400応答を受けると、その要求から該当バージョンへ切り替えます。明示的な3.0指定には従来の400時の単発再試行を残しています。400を返さない旧栞では shiori.version の指定が必要です。
 
 2026年12月19日にApple Silicon上でモジュールごとに新しい一時フォルダと合成辞書を用意し、先に GET Version SHIORI/2.0 を送る場合と直接 OnBoot を送る場合を比較しました。直接送った場合は6件とも200応答です。辞書によって挙動は変わります。
 

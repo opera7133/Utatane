@@ -6,6 +6,7 @@ import UtataneBalloon
 import UtataneNetwork
 import UtatanePlatformMacOS
 import UtataneRealtime
+import UtataneWindowsShiori
 
 @MainActor
 final class UtataneSettingsStore: ObservableObject {
@@ -1242,6 +1243,7 @@ struct UtataneSettingsView: View {
                         Text("同じSHIORIの共通導入版がある場合に切り替える。変更は次回の読み込みから適用する。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        WindowsDLLPermissionSection()
                         Section("SHIORI") {
                             ModuleCatalogView(mode: .settings)
                         }
@@ -1473,6 +1475,33 @@ struct UtataneSettingsView: View {
         case .rss: "RSS / Atom"
         case .legacyDLL:
             ConfigHeadlineSensor.canLoad(headline) ? "HEADLINE設定" : "HEADLINE DLL（Wine）"
+        }
+    }
+}
+
+private struct WindowsDLLPermissionSection: View {
+    @AppStorage(WindowsDLLApprovals.preferenceKey) private var saved = Data()
+
+    var body: some View {
+        let approvals = WindowsDLLApprovals(data: saved)
+        Section("Windows版DLLの実行許可") {
+            Text("対応するDLLはゴーストの起動時に許可できます。取り消しは次回の読み込みから有効です。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(approvals.entries) { entry in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: entry.ghostName + " · " + entry.role.rawValue)
+                        Text(verbatim: entry.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    Spacer()
+                    Button("許可を取り消す") {
+                        var current = WindowsDLLApprovals(data: saved)
+                        current.revoke(entry)
+                        saved = (try? current.encoded()) ?? Data()
+                    }
+                }
+            }
         }
     }
 }

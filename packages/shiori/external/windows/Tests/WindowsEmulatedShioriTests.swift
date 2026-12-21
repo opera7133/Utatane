@@ -8,17 +8,29 @@ import UtataneWindowsShiori
 
 struct WindowsEmulatedShioriTests {
     private let environment = ProcessInfo.processInfo.environment
-    private let helper = URL(filePath: #filePath).deletingLastPathComponent()
-        .appending(path: "../../../../../tools/windows-saori-host/utatane-windows-saori-host.py").standardizedFileURL
     private let events: [GhostEvent] = [.boot, .mouse(.init(kind: .doubleClick, scope: 0, region: "Head", x: 0, y: 0)), .close]
 
-    private func settings(_ dll: URL, digest: String, role: String = "SHIORI") throws -> WindowsEmulatedDLLSettings {
-        let manifest = dll.deletingLastPathComponent().appending(path: "allow.json")
+    private func settings(_ dll: URL, digest: String, role: String = "SHIORI", root: URL? = nil) throws -> WindowsEmulatedDLLSettings {
+        let manifest = (root ?? dll.deletingLastPathComponent()).appending(path: "allow.json")
         try JSONEncoder().encode([dll.resolvingSymlinksInPath().path: digest]).write(to: manifest)
         return try #require(WindowsEmulatedDLLSettings(environment: [
-            "UTATANE_WINDOWS_DLL_PYTHON": environment["UTATANE_WINDOWS_DLL_PYTHON"] ?? environment["UTATANE_WINDOWS_SAORI_PYTHON"] ?? "/unused",
+            "UTATANE_WINDOWS_DLL_NATIVE_HOST": environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"] ?? "/unused",
             "UTATANE_WINDOWS_\(role)_APPROVALS": manifest.path
-        ], helper: helper))
+        ]))
+    }
+
+    @Test func `native host needs both an absolute executable path and a manifest`() throws {
+        let manifest = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: manifest) }
+        try JSONEncoder().encode(["/fixture.dll": String(repeating: "0", count: 64)]).write(to: manifest)
+        var env = ["UTATANE_WINDOWS_SHIORI_APPROVALS": manifest.path]
+        #expect(WindowsEmulatedDLLSettings(environment: env) == nil)
+        env["UTATANE_WINDOWS_DLL_NATIVE_HOST"] = "relative-host"
+        #expect(WindowsEmulatedDLLSettings(environment: env) == nil)
+        env["UTATANE_WINDOWS_DLL_NATIVE_HOST"] = "/absolute-host"
+        #expect(WindowsEmulatedDLLSettings(environment: env) != nil)
+        env["UTATANE_WINDOWS_SHIORI_APPROVALS"] = nil
+        #expect(WindowsEmulatedDLLSettings(environment: env) == nil)
     }
 
     @Test func `approval is specific to role and directory`() throws {
@@ -30,9 +42,77 @@ struct WindowsEmulatedShioriTests {
         let saori = try settings(dll, digest: "invalid", role: "SAORI")
         #expect(try saori.openApprovedShiori(dll, masterDirectory: temp, charset: "UTF-8") == nil)
         let shiori = try settings(dll, digest: "invalid")
+        #expect(!shiori.isConfiguredShiori(dll, masterDirectory: temp))
         #expect(!shiori.approvesSaori(dll))
         #expect(try shiori.openApprovedShiori(dll, masterDirectory: temp.appending(path: "other"), charset: "UTF-8") == nil)
         #expect(throws: (any Error).self) { try shiori.openApprovedShiori(dll, masterDirectory: temp, charset: "UTF-8") }
+    }
+
+    @Test func `bundled host permission follows role path and bytes and can be revoked`() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "ghost/master")
+        try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dll = master.appending(path: "unknown.dll")
+        func candidate(_ role: WindowsDLLApproval.Role) -> WindowsDLLApproval? {
+            WindowsDLLApproval(dll: dll, master: master, role: role, ghostName: "Test")
+        }
+        var data = Data(count: 1024)
+        func put(_ offset: Int, _ value: UInt32) {
+            withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(offset ..< offset + 4, with: $0) }
+        }
+        put(0, 0x5A4D)
+        put(60, 128)
+        put(128, 0x4550)
+        put(132, 0x0001_014C)
+        put(148, 0x2002_00E0)
+        put(152, 0x10B)
+        put(244, 16)
+        put(248, 4096)
+        put(252, 128)
+        put(388, 4096)
+        put(392, 512)
+        put(396, 512)
+        put(536, 1)
+        put(544, 4160)
+        put(576, 4176)
+        try data.write(to: dll)
+        #expect(candidate(.shiori) == nil)
+        data.replaceSubrange(592 ..< 600, with: "request\0".utf8)
+        try data.write(to: dll)
+        let grant = try #require(candidate(.shiori))
+        let other = master.appending(path: "other.dll")
+        try data.write(to: other)
+        let outside = root.appending(path: "outside.dll")
+        try data.write(to: outside)
+        let link = master.appending(path: "link.dll")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        #expect(WindowsDLLApproval(dll: link, master: master, role: .shiori, ghostName: "Test") == nil)
+        var saved = WindowsDLLApprovals(data: Data("invalid".utf8))
+        let helper = URL(filePath: "/usr/bin/true")
+        #expect(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: saved) == nil)
+        saved.allow([grant, grant])
+        saved = try WindowsDLLApprovals(data: saved.encoded())
+        #expect(saved.entries == [grant])
+        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: saved))
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(!config.approvesSaori(dll))
+        #expect(!config.isConfiguredShiori(other, masterDirectory: master))
+        data.append(1)
+        try data.write(to: dll)
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+        let update = try #require(candidate(.shiori))
+        let saori = try #require(candidate(.saori))
+        saved.allow([update, saori])
+        #expect(saved.entries == [update, saori])
+        saved.revoke(update)
+        let remaining = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: saved))
+        #expect(!remaining.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(remaining.approvesSaori(dll))
+        put(376, 0x585055)
+        try data.write(to: dll)
+        #expect(candidate(.shiori) == nil)
+        #expect(!remaining.approvesSaori(dll))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_SHIORI_TEST_DLL"] != nil))
@@ -45,6 +125,8 @@ struct WindowsEmulatedShioriTests {
         try FileManager.default.copyItem(at: source, to: dll)
         let digest = "649aa59980327c35e671a9dd19e28b04cda41b1e8525dccd7f0963c2f4d53c1a"
         let config = try settings(dll, digest: digest)
+        #expect(config.isConfiguredShiori(dll, masterDirectory: temp))
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: temp.appending(path: "other")))
         let state = temp.appending(path: "state")
         func openSession() throws -> WindowsEmulatedShiori {
             try #require(try config.openApprovedShiori(dll, masterDirectory: temp, charset: "UTF-8", stateDirectory: state))
@@ -85,6 +167,125 @@ struct WindowsEmulatedShioriTests {
         try reopened.close()
         #expect(try bootCount() == 2)
         #expect(try SHA256.hash(data: Data(contentsOf: dll)).map { String(format: "%02x", $0) }.joined() == digest)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_AOSORA_MASTER"] != nil))
+    func `renamed aosora demo talks and restores its menu selection without a native module`() throws {
+        let source = try URL(filePath: #require(environment["UTATANE_EMULATED_AOSORA_MASTER"]))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "ghost/master")
+        let state = root.appending(path: "state")
+        try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dll = master.appending(path: "unknown.dll")
+        try FileManager.default.copyItem(at: source.appending(path: "aosora.dll"), to: dll)
+        let digest = try SHA256.hash(data: Data(contentsOf: dll)).map { String(format: "%02x", $0) }.joined()
+        try #require([
+            "5210ca01241f8233ba66481602e490d1d7807ea4a17325bd5891e216d1fe2ad9",
+            "7a3731f3a7fa1c715e5f3b9907b983d6d7962c69072de1aa33fba2231fb9df41"
+        ].contains(digest))
+        for name in ["ghost.asproj", "main.as", "bootend.as", "menu.as", "talk.as", "ukafeed.as"] {
+            try FileManager.default.copyItem(at: source.appending(path: name), to: master.appending(path: name))
+        }
+        let helper = try URL(filePath: #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"]))
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: "Demo"))
+        var saved = WindowsDLLApprovals(data: Data())
+        saved.allow([grant])
+        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: WindowsDLLApprovals(data: saved.encoded())))
+        try #require(config.isConfiguredShiori(dll, masterDirectory: master))
+        func open() throws -> WindowsEmulatedShiori {
+            try #require(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
+        }
+        func script(_ session: WindowsEmulatedShiori, _ event: GhostEvent) throws -> String {
+            let request = GhostEventShioriAdapter().request(for: event, context: .init(charset: session.charset))
+            let reply = try ShioriMessageParser.parseResponse(session.request(request.serialized()))
+            try #require(reply.statusCode == 200)
+            let value = try #require(reply.playableScriptValue)
+            #expect(value.unicodeScalars.contains { $0.value > 127 })
+            return value
+        }
+        let first = try open()
+        // Startup sends one Reference per font. A page per small CRT allocation exhausts the guest here.
+        let fonts = Dictionary(uniqueKeysWithValues: (0 ..< 1600).map { ($0, "ExampleFont-Regular-\($0)") })
+        let notify = GhostEventShioriAdapter().request(
+            for: .notification(id: "OnNotifyFontInfo", references: fonts), context: .init(charset: first.charset)
+        )
+        let reply = try ShioriMessageParser.parseResponse(first.request(notify.serialized()))
+        #expect(reply.statusCode == 204)
+        _ = try script(first, .boot)
+        let menu = try script(first, .mouse(.init(kind: .doubleClick, scope: 0, region: "", x: 0, y: 0)))
+        #expect(menu.contains("OnChagneTalkInterval"))
+        _ = try script(first, .shiori(id: "OnChoiceSelect", references: [0: "ランダムトーク"]))
+        let interval = GhostEvent.shiori(id: "OnChagneTalkInterval", references: [:])
+        #expect(try script(first, interval).contains("OnSetTalkInterval,180]←"))
+        let change = GhostEvent.shiori(id: "OnSetTalkInterval", references: [0: "120"])
+        #expect(try script(first, change).contains("OnSetTalkInterval,120]←"))
+        _ = try script(first, .close)
+        try first.close()
+        let second = try open()
+        _ = try script(second, .boot)
+        #expect(try script(second, interval).contains("OnSetTalkInterval,120]←"))
+        try second.close()
+        #expect(!FileManager.default.fileExists(atPath: master.appending(path: "savedata.asv").path))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_EMO_MASTER"] != nil))
+    func `renamed lua shiori reopens nested state`() throws {
+        let source = try URL(filePath: #require(environment["UTATANE_EMULATED_EMO_MASTER"]))
+        let host = try #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"])
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "ghost/master")
+        let state = root.appending(path: "state")
+        try FileManager.default.createDirectory(at: master.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.copyItem(at: source, to: master)
+        let dll = master.appending(path: "unknown.dll")
+        try FileManager.default.moveItem(at: master.appending(path: "emo.dll"), to: dll)
+        let digest = "79a6f8ae43270d3bfb8a25b2064d6bbc1e89d471cdc100bac1e7f9f327f8aa6d"
+        let manifest = root.appending(path: "allow.json")
+        try JSONEncoder().encode([dll.resolvingSymlinksInPath().path: digest]).write(to: manifest)
+        let config = try #require(WindowsEmulatedDLLSettings(environment: [
+            "UTATANE_WINDOWS_DLL_NATIVE_HOST": host, "UTATANE_WINDOWS_SHIORI_APPROVALS": manifest.path
+        ]))
+        func open() throws -> WindowsEmulatedShiori {
+            try #require(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
+        }
+        func event(_ session: WindowsEmulatedShiori, _ event: GhostEvent, status: Int = 200) throws {
+            let request = GhostEventShioriAdapter().request(for: event, context: .init(charset: session.charset))
+            let reply = try ShioriMessageParser.parseResponse(session.request(request.serialized()))
+            #expect(reply.statusCode == status)
+            #expect(reply.headers["X-Catch"] == nil)
+            if status == 200 {
+                let value = try #require(reply.playableScriptValue)
+                #expect(value.contains("\\") && value.unicodeScalars.contains { $0.value > 127 })
+            }
+        }
+        func snapshot() throws -> Data {
+            let files = try FileManager.default.contentsOfDirectory(at: state, includingPropertiesForKeys: nil)
+            let json = try Data(contentsOf: #require(files.first))
+            let records = try JSONDecoder().decode([String: Data].self, from: json)
+            #expect(records.keys.allSatisfy { $0.hasPrefix("profile\\") && !$0.hasSuffix(".log") })
+            return try #require(records["profile\\emo\\save\\save.lua"])
+        }
+        let session = try open()
+        try event(session, .shiori(id: "OnFirstBoot", references: [0: "0"]))
+        try event(session, .boot)
+        try event(session, .mouse(.init(kind: .doubleClick, scope: 0, region: "Head", x: 0, y: 0)))
+        // This distribution records unhandled GET IDs. Only the first session sees this marker.
+        let marker = "OnTest" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        try event(session, .shiori(id: marker, references: [:]), status: 204)
+        try event(session, .close, status: 204)
+        try session.close()
+        let first = try snapshot()
+        #expect(first.range(of: Data(marker.utf8)) != nil)
+        let second = try open()
+        try event(second, .boot)
+        try event(second, .shiori(id: "OnSecondSessionProbe", references: [:]), status: 204)
+        try second.close()
+        let saved = try snapshot()
+        #expect(saved.range(of: Data(marker.utf8)) != nil)
+        #expect(saved.range(of: Data("OnSecondSessionProbe".utf8)) != nil)
+        #expect(!FileManager.default.fileExists(atPath: master.appending(path: "profile").path))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_KAWARI_TEST_MASTER"] != nil))

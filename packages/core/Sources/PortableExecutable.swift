@@ -1,7 +1,23 @@
 import Foundation
 
 /// Bounded, file-backed PE sections only. No loader or code execution.
-struct PortableExecutable {
+public struct PortableExecutable {
+    /// Cheap eligibility check for the consent dialog. The helper validates the full image again.
+    public static func isRequestDLL(_ data: Data) -> Bool {
+        guard let image = PortableExecutable(data), let pe = image.u32(0x3C),
+              let flags = image.u16(pe + 22), flags & 0x2000 != 0,
+              let machine = image.u16(pe + 4), let magic = image.u16(pe + 24),
+              (machine == 0x14C && magic == 0x10B) || (machine == 0x8664 && magic == 0x20B),
+              image.directory(13) == nil, image.directory(14) == nil else { return false }
+        for index in 0 ..< image.count {
+            let offset = image.sections + 40 * index
+            if image.bytes[offset ..< offset + 3].elementsEqual("UPX".utf8) {
+                return false
+            }
+        }
+        return image.exportNames.contains("request")
+    }
+
     let bytes: Data
     private var sections = 0
     private var count = 0

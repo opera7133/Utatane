@@ -13,10 +13,17 @@ public struct GhostModuleRequirement: Sendable, Identifiable, Equatable {
 public struct GhostModuleRequirements: Sendable {
     private let bundledResourcesURL: URL?
     private let environment: [String: String]
+    private let configuredWindowsShiori: @Sendable (URL, URL) -> Bool
+    private let configuredWindowsSaori: @Sendable (URL) -> Bool
 
-    public init(bundledResourcesURL: URL? = Bundle.main.resourceURL, environment: [String: String] = ProcessInfo.processInfo.environment) {
+    public init(bundledResourcesURL: URL? = Bundle.main.resourceURL, environment: [String: String] = ProcessInfo.processInfo.environment,
+                configuredWindowsShiori: @escaping @Sendable (URL, URL) -> Bool = { _, _ in false },
+                configuredWindowsSaori: @escaping @Sendable (URL) -> Bool = { _ in false })
+    {
         self.bundledResourcesURL = bundledResourcesURL
         self.environment = environment
+        self.configuredWindowsShiori = configuredWindowsShiori
+        self.configuredWindowsSaori = configuredWindowsSaori
     }
 
     /// Finds DLLs that still need a native module or an explicitly configured Windows host.
@@ -43,7 +50,8 @@ public struct GhostModuleRequirements: Sendable {
         }
         if !hasMacOSOverride(ghost, master: master), descriptor?.provisioning != .included,
            descriptor?.execution != .externalProcess,
-           let declaredURL, declaredURL.pathExtension.lowercased() == "dll"
+           let declaredURL, declaredURL.pathExtension.lowercased() == "dll",
+           !configuredWindowsShiori(declaredURL, master)
         {
             let knownID: String? = switch descriptor?.id.rawValue {
             case "yaya": "yaya-6"
@@ -104,6 +112,7 @@ public struct GhostModuleRequirements: Sendable {
             guard dll.standardizedFileURL != declaredURL?.standardizedFileURL,
                   knownSAORI || catalogModule != nil,
                   seen.insert(dll.standardizedFileURL.path).inserted,
+                  !configuredWindowsSaori(dll),
                   !localLibraryExists(beside: dll, moduleID: moduleID),
                   !managedLibraryExists(moduleID: moduleID, kind: "saori", root: applicationSupportURL)
             else { continue }
@@ -152,6 +161,7 @@ public struct GhostModuleRequirements: Sendable {
         for case let file as URL in files where file.pathExtension.lowercased() == "dll" && file.standardizedFileURL != declared {
             let id = file.deletingPathExtension().lastPathComponent.lowercased().replacingOccurrences(of: "_", with: "-")
             if (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+               !configuredWindowsSaori(file),
                !localLibraryExists(beside: file, moduleID: id), !managedLibraryExists(moduleID: id, kind: "saori", root: applicationSupportURL)
             {
                 return true

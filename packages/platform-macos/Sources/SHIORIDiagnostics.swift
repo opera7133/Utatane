@@ -99,7 +99,7 @@ public enum SHIORIModuleInspector {
         lines += ["", "File format:", run("/usr/bin/file", [url.path])]
         guard ["dylib", "so", "bundle"].contains(url.pathExtension.lowercased()) else {
             if url.pathExtension.lowercased() == "dll" {
-                lines.append(String(localized: "Windows DLLです。対応するmacOS用モジュール、設定済みのWine、または開発者向け試験ホストが必要です。"))
+                lines.append(String(localized: "Windows DLLです。起動時に対応するDLLの実行を許可するか、macOS用モジュールまたはWineを利用できます。"))
             } else {
                 lines.append("Not a macOS dynamic library.")
             }

@@ -407,8 +407,9 @@ struct ModuleCatalogView: View {
         let candidates = Set(catalog.modules.filter { $0.availability == "candidate" }.map(\.id))
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Utatane", directoryHint: .isDirectory)
+        let scanner = ContentRoot.moduleRequirements
         let used = installedGhosts.flatMap {
-            GhostModuleRequirements().missing(for: $0, in: catalog, applicationSupportURL: support)
+            scanner.missing(for: $0, in: catalog, applicationSupportURL: support)
         }.map(\.id)
         selectedIDs.formUnion(used.filter(candidates.contains))
         let shioriIDs = installedGhosts.compactMap { ghost -> String? in

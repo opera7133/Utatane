@@ -34,6 +34,7 @@ const executionLabels = {
 const runtimeLabels = {
   none: "追加設定なし",
   wine: "Wineが必要",
+  bundledHostOrWine: "内蔵ホストまたはWine（DLLによって対応範囲が異なります）",
   configuredExecutable: "実行ファイルの設定が必要",
 };
 
