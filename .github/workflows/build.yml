@@ -155,16 +155,7 @@ jobs:
 
       - name: Verify bundled Windows DLL host and corresponding sources
         if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          contents=build/Build/Products/Release/Utatane.app/Contents
-          host="$contents/Helpers/utatane-windows-dll-host"
-          test -x "$host"
-          lipo "$host" -verify_arch arm64 x86_64
-          codesign --verify --strict "$host"
-          codesign -d --entitlements - --xml "$host" | python3 -c 'import plistlib,sys; assert plistlib.loads(sys.stdin.buffer.read())["com.apple.security.cs.allow-jit"]'
-          test -s "$contents/Resources/WindowsDLLHost/COPYING"
-          test -s "$contents/Resources/WindowsDLLHost/host.tar.gz"
-          test -s "$contents/Resources/WindowsDLLHost/unicorn-2.1.4.tar.gz"
+        run: python3 Scripts/verify-windows-dll-host.py build/Build/Products/Release/Utatane.app
 
       - name: Build Windows DLL host
         if: startsWith(github.ref, 'refs/tags/v')
@@ -330,6 +321,9 @@ jobs:
 
       - name: Sign the complete app
         run: python3 Scripts/sign-app.py build/Build/Products/Release/Utatane.app --identity "$UTATANE_SIGN_IDENTITY"
+
+      - name: Verify signed Windows DLL host and bundled sources
+        run: python3 Scripts/verify-windows-dll-host.py build/Build/Products/Release/Utatane.app
 
       - name: Export Retina DMG artwork from SVG
         run: |

@@ -54,7 +54,17 @@ UTATANE_WINDOWS_SAORI_APPROVALS=/path/to/saori.json \
 
 ## 対応範囲
 
-`loadu` または `load`、`request`、`unload` を扱う。静的 TLS、ヒープ、時刻、文字コード変換、乱数、単一スレッド向け同期処理、仮想ファイル操作は一部の API に対応。独自の依存 DLL、UPX 圧縮、CLR、通信、独自の Windows 画面、外部プロセスは対象外。Windows 栞が内部で直接ロードする SAORI と、従来の別プロセス型の栞内部の SAORI には別の接続が必要。
+`loadu` または `load`、`request`、`unload` を扱う。静的 TLS、ヒープ、時刻、文字コード変換、乱数、単一スレッド向け同期処理、仮想ファイル操作は一部の API に対応。独自の依存 DLL、UPX 圧縮、CLR、通信、独自の Windows 画面、外部プロセスは対象外。
+
+### Windows 栞からの SAORI 呼び出し
+
+許可した栞のフォルダ以下にある同じビット数の SAORI を、別の仮想マシンに読み込む。栞のプロセス内にあるため、SAORI のエラーで栞も停止する場合がある。アプリが送るファイル名と SHA-256 の組を最大8件まで登録し、同時に開けるのは2件。起動確認では既知の SAORI、ssu.dll や saori フォルダ内の DLL などを候補にする。ゲストから指定されたパスは照合キーに使い、実ファイルは登録時の相対パスで開いて内容を再検証する。
+
+[LoadLibraryW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryw)、[GetProcAddress](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getprocaddress)、[FreeLibrary](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-freelibrary) の一部を使う動的ロードが対象。名前で参照した `loadu`、`load`、`request`、`unload` を仲介する。ゲスト間のデータは[DLL共通仕様](https://ssp.shillest.net/ukadoc/manual/spec_dll.html)に沿って各メモリ空間へコピーし、SAORI には独立した仮想ルートを渡す。再帰ロード、静的リンク、独自関数やコールバックは対象外。
+
+`LoadLibraryExA/W` はフラグ0のほか、仮想ルートからの絶対パスに限り `LOAD_WITH_ALTERED_SEARCH_PATH` を受け付ける。解決先は登録済みのDLLとホスト内のAPIに限る。`--diagnostics` を指定した同梱ホストでは、`saori/` 内の未登録DLLのロードが拒否されると、通常の応答フレームの前に一度だけ長さ欄の予約値 `0xFFFFFFFE` を送る。栞には読み込み失敗が返る。任意の場所のDLL探索や、栞自身が処理したエラーは通知の対象外になることがある。
+
+`UTATANE_EMULATED_AOSORA_MASTER` と `UTATANE_EMULATED_SAORI_TEST_DLL` を両方指定すると、蒼空デモの一時コピーに文字数を取得するイベントを加え、SSUの許可・未許可・ファイル変更の3条件を検証する。
 
 ### Windows API と実行範囲
 
@@ -66,14 +76,16 @@ PE32・PE32+ のインポート表では、名前と関数番号の両方を読�
 
 フォント一覧など、多数の Reference を受け取る通知に備え、[HeapAlloc](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapalloc) の領域を16バイト単位で管理する。[VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc) はページ単位で確保する。仮想ヒープ全体で64 MiB、同時に65,536個まで。
 
+[VirtualQuery](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualquery) はゲストのメモリ配置を返す。予約と分割コミットに対応する範囲は仮想ヒープ内。ファイル API は [CreateFileA](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea) など一部の ANSI 版でも CP932 を使う。ホストの起動待ちは8秒、要求・保存は各5秒が上限。要求の開始時と API 呼び出し中にプロセスの最大常駐メモリを確認し、512 MiB を超えた場合は停止する。これは定期的な検査であり、OS によるメモリ割当制限とは異なる。
+
 ### 仮想ファイルと信頼範囲
 
 SHIORI では DLL と同じフォルダ以下にある通常ファイルを起動時に読み取り専用で取り込む。栞がこれらを辞書や実行可能なスクリプトとして扱う場合がある。SHA-256 の照合対象は DLL 本体に限られるため、配布物全体を確認し、許可リストや個人情報は別の場所に保管する。辞書の更新は栞の再起動で反映される。
 
 - 入力はファイルごとに 8 MiB、合計 32 MiB、フォルダを含めて最大 4,096 項目。ドットで始まる名前、シンボリックリンク、複数のハードリンクを持つファイル、拡張子が dll・exe・dylib・so のファイル、8 MiB を超えるファイルは対象外。
-- Windows 側では仮想ルート以下の相対パスと仮想絶対パスを扱う。大文字と小文字を同一視し、最大 32 階層。親への移動、別ドライブ、ネットワークパスは対象外。ファイル検索は W 系 API の単一フォルダ内で `*` と `?` に対応。
+- Windows 側では仮想ルート以下の相対パスと仮想絶対パスを扱う。大文字と小文字を同一視し、最大 32 階層。親への移動、別ドライブ、ネットワークパスは対象外。ファイル検索は A 系と W 系 API の単一フォルダ内で `*` と `?` に対応。
 - 書き込み先はメモリ上の仮想領域。配布ファイルは読み取り専用。仮想ファイルは最大 64 個、各 1 MiB、合計 4 MiB、作成するディレクトリは 128 個まで。SAORI は配布ファイルの取り込み対象外で、仮想領域はセッション内だけで有効。
-- SHIORI の正常終了時に作成したディレクトリと仮想ファイル（`.log` を除く）をゴーストの State 配下に原子的に保存する。保存先は DLL の実パスと SHA-256 から計算する。保存用 JSON は Base64 変換後 1 MiB まで。従来の単一階層のデータも読み込める。
+- SHIORI の正常終了時に作成したディレクトリと仮想ファイル（`.log` を除く）をゴーストの State 配下に原子的に保存する。アプリの許可では同じ実パスの更新後も再許可で以前の保存を引き継ぐ。開発用 JSON では実パスと SHA-256 ごとに分ける。既存形式から移行する場合は旧ファイルを保持する。保存時には読み込み時点の内容と照合し、前回分を .bak に保存する。保存用 JSON は Base64 変換後 1 MiB まで。従来の単一階層のデータも読み込める。
 
 ## 再現テスト
 

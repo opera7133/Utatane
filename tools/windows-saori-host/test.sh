@@ -9,6 +9,10 @@ if [[ $# == 0 ]]; then
     xcrun swiftc Sources/PE.swift Sources/VirtualFiles.swift Tests/main.swift -o "$work/tests"
     "$work/tests"
 else
-    xcrun swiftc -D NATIVE -import-objc-header Sources/CPU.h Sources/[A-Z]*.swift Tests/main.swift "$2" "$3" -o "$work/tests"
+    sources=()
+    for source in Sources/*.swift; do
+        if [[ "$source" != Sources/main.swift ]]; then sources+=("$source"); fi
+    done
+    xcrun swiftc -D NATIVE -import-objc-header Sources/CPU.h "${sources[@]}" Tests/main.swift "$2" "$3" -o "$work/tests"
     "$work/tests" "$1" "$work"
 fi

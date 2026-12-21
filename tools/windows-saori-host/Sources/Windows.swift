@@ -8,6 +8,28 @@ extension VM {
 
     func invoke(_ api: WinAPI, _ a: [Word]) throws -> Word {
         switch api {
+        case .GetSystemDefaultLangID: return 0x411
+        case .SetThreadLocale: return try textAPI(.IsValidLocale, a) == 1 ? 1 : fail(87)
+        case .DeleteFileA:
+            guard let key = try VirtualFiles.path(string(a[0], wide: false)), let file = files.file(key) else { return fail(2) }
+            guard !file.bundled, !files.handles.values.contains(where: { $0.file === file }) else { return fail(5) }
+            files.entries[key] = nil
+            return 1
+        case .GlobalMemoryStatus:
+            let used = min(memory.values.reduce(0, +), maxImage)
+            var info = bytes(8 + word * 6, 4) + bytes(100 * used / maxImage, 4)
+            for _ in 0 ..< 3 {
+                info += bytes(maxImage, word) + bytes(maxImage - used, word)
+            }
+            try write(a[0], info)
+            return 0
+        case .GetSystemInfo:
+            var info = bytes(wide ? 9 : 0, 4) + bytes(page, 4)
+            info += bytes(0x10000, word) + bytes(wide ? 0x7FFF_FFFE_FFFF : 0x7FFE_FFFF, word) + bytes(1, word)
+            info += bytes(1, 4) + bytes(wide ? 8664 : 586, 4) + bytes(65536, 4) + bytes(6, 4)
+            try write(a[0], info)
+            return 0
+        case .VirtualQuery: return try virtualQuery(a)
         case .VirtualProtect: return try virtualProtect(a)
         case .GlobalAlloc: return try a[0] & ~0x40 == 0 ? allocate(a[1]) : 0
         case .GlobalFree: return release(a[0])
@@ -23,8 +45,8 @@ extension VM {
                 release(a[2])
             }
             return replacement
-        case .VirtualAlloc: return try a[0] == 0 && a[2] & ~0x3000 == 0 && a[3] == 4 ? allocate(a[1], virtual: true) : 0
-        case .VirtualFree: return a[2] == 0x8000 && a[1] == 0 && release(a[0]) == 0 ? 1 : 0
+        case .VirtualAlloc: return try virtualAlloc(a)
+        case .VirtualFree: return try virtualFree(a)
         case .GetProcessHeap, .HeapCreate, .HeapDestroy, .GetCurrentThreadId, .GetCurrentProcessId: return 1
         case .GetCurrentProcess: return .max
         case .GetCurrentThread: return Word.max - 1
@@ -45,21 +67,38 @@ extension VM {
             let path = String(moduleName.prefix(Int(min(a[2] - 1, Word(moduleName.count))))) + "\0"
             try write(a[1], api == .GetModuleFileNameW ? utf16(path) : Data(path.utf8))
             return min(Word(moduleName.count), a[2])
-        case .GetModuleHandleA, .LoadLibraryA, .GetModuleHandleW, .LoadLibraryExA, .LoadLibraryExW:
+        case .GetModuleHandleA, .LoadLibraryW, .LoadLibraryA, .GetModuleHandleW, .LoadLibraryExA, .LoadLibraryExW:
             if a[0] == 0 {
                 return api == .GetModuleHandleA || api == .GetModuleHandleW ? base : fail(87)
             }
-            let name = try string(a[0], wide: api == .GetModuleHandleW || api == .LoadLibraryExW).lowercased()
-            return modules[name.contains(".") ? name : name + ".dll"] ?? fail(126)
+            let name = try string(a[0], wide: api == .LoadLibraryW || api == .GetModuleHandleW || api == .LoadLibraryExW).lowercased()
+            let key = name.contains(".") ? name : name + ".dll"
+            if let system = modules[key] {
+                return system
+            }
+            if api == .LoadLibraryExA || api == .LoadLibraryExW {
+                // LOAD_WITH_ALTERED_SEARCH_PATH is defined for absolute names. Dependencies
+                // still resolve exclusively through the virtual import table.
+                let absolute = key.replacingOccurrences(of: "/", with: "\\").hasPrefix(directory.lowercased())
+                guard a[1] == 0, a[2] == 0 || (a[2] == 8 && absolute) else { return fail(87) }
+            }
+            return try saori.load(key, lookupOnly: api == .GetModuleHandleA || api == .GetModuleHandleW, wide: wide) ?? fail(126)
         case .GetModuleHandleExW:
             let handle = try a[0] & 4 != 0 ? ((base ..< base + size).contains(a[1]) ? base : 0) : invoke(.GetModuleHandleW, [a[1]])
             try write(a[2], bytes(handle, word))
             return handle == 0 ? 0 : 1
-        case .FreeLibrary: return modules.values.contains(a[0]) ? 1 : 0
+        case .FreeLibrary:
+            if modules.values.contains(a[0]) {
+                return 1
+            }
+            return try saori.free(a[0]) ? 1 : fail(6)
         case .GetProcAddress:
-            guard let library = modules.first(where: { $0.value == a[0] })?.key, a[1] > 65535 else { return fail(127) }
+            guard a[1] > 65535 else { return fail(127) }
             let name = try string(a[1], wide: false)
-            guard let function = WinAPI(rawValue: name), libraries[library]?.contains(function) == true else { return fail(127) }
+            if let thunk = try saori.procedure(a[0], name: name, caller: self) {
+                return thunk
+            }
+            guard let library = modules.first(where: { $0.value == a[0] })?.key, let function = WinAPI(rawValue: name), libraries[library]?.contains(function) == true else { return fail(127) }
             return try thunk(library, name)
         case .AreFileApisANSI: return 1
         case .GetStartupInfoA, .GetStartupInfoW:
@@ -164,12 +203,13 @@ extension VM {
             return bcrypt ? 0 : 1
         case .GetConsoleMode: return fail(6)
         case .FormatMessageW: return fail(317)
-        case .FindFirstFileExW, .FindFirstFileW, .FindNextFileW, .FindClose, .GetFileAttributesW:
+        case .FindFirstFileA, .FindNextFileA, .GetFileAttributesA, .CreateFileA, .SetFilePointer, .GetFullPathNameA,
+             .FindFirstFileExW, .FindFirstFileW, .FindNextFileW, .FindClose, .GetFileAttributesW:
             return try fileAPI(api, a)
         case .RtlNtStatusToDosError: return [0: 0, 0xC000_0008: 6, 0xC000_0011: 38][a[0]] ?? 317
         case .EnterCriticalSection, .LeaveCriticalSection, .DeleteCriticalSection, .WakeByAddressSingle, .WakeByAddressAll,
              .GetConsoleOutputCP, .IsDebuggerPresent, .IsThreadAFiber, .GetStdHandle, .FindWindowA: return 0
-        case .CreateDirectoryW, .GetFileAttributesExW, .GetFileSizeEx, .SetEndOfFile, .SetFilePointerEx,
+        case .CreateDirectoryA, .CreateDirectoryW, .GetFileAttributesExW, .GetFileSizeEx, .SetEndOfFile, .SetFilePointerEx,
              .CreateFileW, .CloseHandle, .FlushFileBuffers, .ReadFile, .WriteFile, .NtReadFile, .NtWriteFile,
              .GetFullPathNameW, .CopyFileExW, .GetFileSize, .GetFileInformationByHandle, .GetFileType, .SetFileInformationByHandle:
             return try fileAPI(api, a)

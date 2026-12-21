@@ -24,6 +24,6 @@ int cpu_map(guest_cpu *cpu, uint64_t address, size_t size, unsigned access);
 int cpu_protect(guest_cpu *cpu, uint64_t address, size_t size, unsigned access);
 int cpu_read(guest_cpu *cpu, uint64_t address, void *bytes, size_t size);
 int cpu_write(guest_cpu *cpu, uint64_t address, const void *bytes, size_t size);
-int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t count, uint64_t *result);
+int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t count, uint64_t timeout_us, uint64_t *result);
 int cpu_args(guest_cpu *cpu, uint64_t *args, size_t count);
 int cpu_result(guest_cpu *cpu, uint64_t value);

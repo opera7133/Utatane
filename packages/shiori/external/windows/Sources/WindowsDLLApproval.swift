@@ -14,6 +14,7 @@ public struct WindowsDLLApproval: Codable, Equatable, Identifiable, Sendable {
     public let role: Role
     public let ghostName: String
     let digest: String
+    fileprivate(set) var previousDigest: String?
     public var id: String {
         role.rawValue + ":" + path
     }
@@ -63,7 +64,10 @@ public struct WindowsDLLApprovals: Sendable {
     }
 
     public mutating func allow(_ approvals: [WindowsDLLApproval]) {
-        for entry in approvals {
+        for var entry in approvals {
+            if entry.role == .shiori, let old = entries.first(where: { $0.id == entry.id }) {
+                entry.previousDigest = old.previousDigest ?? (old.digest != entry.digest ? old.digest : nil)
+            }
             revoke(entry)
             entries.append(entry)
         }

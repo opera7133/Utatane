@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import UtataneCore
@@ -7,12 +6,16 @@ public struct WindowsEmulatedDLLSettings: Sendable {
     private let helper: URL
     private let saori: [String: String]
     private let shiori: [String: String]
+    private let previous: [String: String]
     private let usesSavedApprovals: Bool
 
     public init?(bundledHelper: URL, approvals: WindowsDLLApprovals) {
         guard !approvals.entries.isEmpty else { return nil }
         helper = bundledHelper
         usesSavedApprovals = true
+        previous = Dictionary(approvals.entries.filter { $0.role == .shiori }.compactMap { entry in
+            entry.previousDigest.map { (entry.path, $0) }
+        }, uniquingKeysWith: { _, latest in latest })
         func grants(_ role: WindowsDLLApproval.Role) -> [String: String] {
             Dictionary(approvals.entries.filter { $0.role == role }.map { ($0.path, $0.digest) }, uniquingKeysWith: { _, latest in latest })
         }
@@ -25,6 +28,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         guard let path = environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"], path.hasPrefix("/") else { return nil }
         helper = URL(filePath: path)
         usesSavedApprovals = false
+        previous = [:]
         saori = Self.manifest(environment["UTATANE_WINDOWS_SAORI_APPROVALS"]) ?? [:]
         shiori = Self.manifest(environment["UTATANE_WINDOWS_SHIORI_APPROVALS"]) ?? [:]
         if saori.isEmpty, shiori.isEmpty {
@@ -94,12 +98,21 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         else { throw WindowsEmulatedDLLError.helper("Missing or invalid DLL SHA-256 approval") }
         guard helperAvailable
         else { throw WindowsEmulatedDLLError.helper("Configured native Windows DLL helper is unavailable") }
-        // Guest file names stay inside the helper. State is isolated per canonical path and approved image.
-        let state = stateDirectory.map { directory in
-            let key = SHA256.hash(data: Data((canonical.path + "\0" + digest).utf8)).map { String(format: "%02x", $0) }.joined()
-            return directory.appending(path: "windows-shiori-\(key).json")
+        let state = stateDirectory.map {
+            WindowsShioriState(directory: $0, dll: canonical, digest: digest, previous: previous[canonical.path], bundled: usesSavedApprovals)
         }
-        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, state: state, includeContent: includeContent)
+        var grants: [String: String] = [:]
+        if includeContent {
+            let root = canonical.deletingLastPathComponent().path + "/"
+            for (path, hash) in saori where path != canonical.path && path.hasPrefix(root) && Self.validDigest(hash) {
+                let relative = String(path.dropFirst(root.count))
+                guard !relative.contains("\\"), !relative.contains(":"), relative.lowercased().hasSuffix(".dll"),
+                      !relative.split(separator: "/").contains("..") else { continue }
+                grants[relative] = hash
+            }
+        }
+        guard grants.count <= 8 else { throw WindowsEmulatedDLLError.helper("SAORI approval limit exceeded") }
+        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, state: state, includeContent: includeContent, grants: grants, diagnostics: usesSavedApprovals && includeContent)
     }
 }
 
@@ -142,6 +155,18 @@ public final class WindowsEmulatedShiori: Sendable {
         return response
     }
 
+    public var isStopped: Bool {
+        transport.isClosed
+    }
+
+    public var deniedSaoriLoad: Bool {
+        transport.deniedSaoriLoad
+    }
+
+    public var recoveredSave: Bool {
+        transport.initial?.recovered == true
+    }
+
     public func close() throws {
         try transport.finish()
     }
@@ -155,16 +180,40 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
     private let input: FileHandle
     private let output: FileHandle
     private var closed = false
+    private var interrupted: String?
+    private var deniedSaori = false
+    var isClosed: Bool {
+        lock.withLock { closed }
+    }
 
-    private let state: URL?
+    var deniedSaoriLoad: Bool {
+        lock.withLock { deniedSaori }
+    }
 
-    fileprivate init(helper: URL, dll: URL, digest: String, state: URL?, includeContent: Bool) throws {
+    private let state: WindowsShioriState?
+    let initial: WindowsShioriState.Snapshot?
+
+    fileprivate init(helper: URL, dll: URL, digest: String, state: WindowsShioriState?, includeContent: Bool, grants: [String: String], diagnostics: Bool) throws {
         self.state = state
+        initial = try state?.load()
         let requests = Pipe(), replies = Pipe()
         input = requests.fileHandleForWriting
         output = replies.fileHandleForReading
         process.executableURL = helper
-        process.arguments = [dll.path, digest] + (state == nil ? [] : ["--state"]) + (includeContent ? ["--content"] : [])
+        var arguments = [dll.path, digest]
+        if state != nil {
+            arguments.append("--state")
+        }
+        if includeContent {
+            arguments.append("--content")
+        }
+        if !grants.isEmpty {
+            arguments.append("--saori")
+        }
+        if diagnostics {
+            arguments.append("--diagnostics")
+        }
+        process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = helper.deletingLastPathComponent()
         process.standardInput = requests
@@ -185,20 +234,11 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
                 throw WindowsEmulatedDLLError.transport
             }
             let deadline = Self.now + 8
-            if let state {
-                var snapshot = Data("{}".utf8)
-                if FileManager.default.fileExists(atPath: state.path) {
-                    let descriptor = Darwin.open(state.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-                    guard descriptor >= 0 else { throw WindowsEmulatedDLLError.helper("Cannot open SHIORI state") }
-                    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-                    defer { try? file.close() }
-                    var info = stat()
-                    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-                          let data = try file.read(upToCount: Self.maximumFrame + 1), !data.isEmpty, data.count <= Self.maximumFrame
-                    else { throw WindowsEmulatedDLLError.helper("Invalid SHIORI state file") }
-                    snapshot = data
-                }
-                try send(snapshot, deadline: deadline)
+            if let initial {
+                try send(initial.bytes, deadline: deadline)
+            }
+            if !grants.isEmpty {
+                try send(JSONEncoder().encode(grants), deadline: deadline)
             }
             guard try frame(deadline: deadline).isEmpty else {
                 throw WindowsEmulatedDLLError.malformed
@@ -213,15 +253,18 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
 
     func finish() throws {
         try lock.withLock {
+            if let interrupted {
+                self.interrupted = nil
+                throw WindowsEmulatedDLLError.helper(interrupted)
+            }
             guard !closed else { return }
             defer { close(force: false) }
-            guard let state else { return }
+            guard let state, let initial else { return }
             try input.close()
             // EOF triggers unload. Only replace the last good snapshot after a complete reply.
             let snapshot = try frame(deadline: Self.now + 5)
             guard !snapshot.isEmpty else { throw WindowsEmulatedDLLError.malformed }
-            try FileManager.default.createDirectory(at: state.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try snapshot.write(to: state, options: .atomic)
+            try state.save(snapshot, replacing: initial)
         }
     }
 
@@ -233,6 +276,9 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
             do {
                 return try transact(data)
             } catch {
+                if !closed, state != nil {
+                    interrupted = error.localizedDescription
+                }
                 close(force: true)
                 throw error
             }
@@ -293,7 +339,11 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
     }
 
     private func frame(deadline: TimeInterval) throws -> Data {
-        let size = try length(deadline: deadline)
+        var size = try length(deadline: deadline)
+        if size == UInt32.max - 1, !deniedSaori {
+            deniedSaori = true
+            size = try length(deadline: deadline)
+        }
         if size == UInt32.max {
             let messageSize = try Int(length(deadline: deadline))
             guard (1 ... 512).contains(messageSize),

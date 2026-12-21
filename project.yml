@@ -42,6 +42,7 @@ targets:
           - "$(SRCROOT)/tools/windows-saori-host/Sources/FileAPI.swift"
           - "$(SRCROOT)/tools/windows-saori-host/Sources/Imports.swift"
           - "$(SRCROOT)/tools/windows-saori-host/Sources/PE.swift"
+          - "$(SRCROOT)/tools/windows-saori-host/Sources/SAORI.swift"
           - "$(SRCROOT)/tools/windows-saori-host/Sources/Text.swift"
           - "$(SRCROOT)/tools/windows-saori-host/Sources/TimeAPI.swift"
           - "$(SRCROOT)/tools/windows-saori-host/Sources/VM.swift"
@@ -51,6 +52,12 @@ targets:
           - "$(SRCROOT)/LICENSE"
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/utatane-windows-dll-host"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/README.md"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/AUTHORS.TXT"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/CREDITS.TXT"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/COPYING"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/COPYING.LGPL2"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/COPYING_GLIB"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/host.tar.gz"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/WindowsDLLHost/unicorn-2.1.4.tar.gz"
         script: |

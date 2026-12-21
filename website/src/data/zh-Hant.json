@@ -49,7 +49,7 @@
     "supported": "已支援",
     "basic-rendering-dialogue-mouse-interaction-nar-installation-and-i": "基本顯示、對話、滑鼠互動、NAR 安裝，以及各類內容的個別或批次網路更新。",
     "depends-on-the-ghost": "取決於人格",
-    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "部分 SakuraScript、SERIKO 和換裝定義尚未支援。Windows DLL 和 exe 無法直接執行，部分功能需要設定 Wine。",
+    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "部分 SakuraScript、SERIKO 和換裝定義尚未支援。受支援的 Windows 版 SHIORI 和 SAORI 經授權後可在內建主機中執行。其他 DLL 或執行檔可能需要 Wine。",
     "not-supported-yet": "尚未支援",
     "windows-specific-fmo-some-sakurascript-and-seriko-features-and-so": "Windows 專屬的 FMO、部分 SakuraScript 和 SERIKO 功能，以及部分 Windows 外部模組。",
     "ghost-compatibility": "各人格的相容情況",

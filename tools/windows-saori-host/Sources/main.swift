@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 func approved(_ path: String, _ digest: String, relativeTo root: Int32) throws -> Data {
-    let fd = openat(root, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    let fd = openat(root, path, O_RDONLY | (root == AT_FDCWD ? O_NOFOLLOW : O_NOFOLLOW_ANY) | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw HostError("cannot open approved DLL") }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? handle.close() }
@@ -56,7 +56,15 @@ private func loadVM(_ path: String, digest: String, includeContent: Bool) throws
 }
 
 func serve(_ args: [String]) throws {
-    let flags = Array(args.dropFirst(3))
+    var flags = Array(args.dropFirst(3))
+    var diagnostics = flags.last == "--diagnostics"
+    if diagnostics {
+        flags.removeLast()
+    }
+    let bridge = flags.last == "--saori"
+    if bridge {
+        flags.removeLast()
+    }
     guard args.count >= 3, flags == [] || flags == ["--state"] || flags == ["--content"] || flags == ["--state", "--content"] else {
         throw HostError("the helper requires a DLL path and approved SHA-256")
     }
@@ -65,10 +73,32 @@ func serve(_ args: [String]) throws {
         guard let snapshot = try receive() else { throw HostError("missing virtual state") }
         try vm.files.restore(snapshot)
     }
+    if bridge {
+        guard flags.contains("--content"), let payload = try receive(), payload.count <= 65536,
+              let grants = try? JSONDecoder().decode([String: String].self, from: payload),
+              !grants.isEmpty, grants.count <= 8 else { throw HostError("invalid SAORI manifest") }
+        let directory = URL(filePath: args[1]).deletingLastPathComponent()
+        for (name, digest) in grants {
+            try vm.saori.register(name) {
+                let root = try VirtualFiles.openRoot(directory)
+                defer { close(root) }
+                return try approved(name, digest, relativeTo: root)
+            }
+        }
+    }
+    /// One optional marker before a normal frame. Preserve the guest's LoadLibrary result.
+    func reply(_ data: Data) throws {
+        if diagnostics, vm.saori.deniedLoad {
+            try FileHandle.standardOutput.write(contentsOf: bytes(0xFFFF_FFFE, 4))
+            diagnostics = false
+        }
+        try send(data)
+    }
     try vm.start()
-    try send(Data())
+    try reply(Data())
     while let message = try receive() {
-        try autoreleasepool { try send(vm.request(message)) }
+        try VM.checkFootprint()
+        try autoreleasepool { try reply(vm.request(message)) }
     }
     try vm.close()
     if flags.contains("--state") {

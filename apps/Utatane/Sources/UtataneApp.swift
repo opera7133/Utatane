@@ -3311,7 +3311,7 @@ private struct UtataneRootView: View {
         }
         if winePreferredGhostIDs.contains(ghost.id.standardizedFileURL),
            let dll = ContentRoot.shioriModuleURL(for: ghost), dll.pathExtension.lowercased() == "dll",
-           let configuration = ContentRoot.windowsDLLConfiguration(for: dll, charset: ghost.charset ?? "Shift_JIS")
+           let configuration = ContentRoot.windowsDLLConfiguration(for: dll, charset: ghost.charset ?? "Shift_JIS", allowBundledHost: true)
         {
             return try ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .windowsDLL(
                 WindowsDLLModuleProcessSession(configuration: configuration)
@@ -3345,13 +3345,60 @@ private struct UtataneRootView: View {
                 )
             ), propertyReader: propertyReader)
         }
-        // An explicit DLL approval also selects the original engine ahead of dictionary heuristics.
-        if let module = ContentRoot.shioriModuleURL(for: ghost),
-           let session = try emulatedDLLSettings?.openApprovedShiori(
-               module, masterDirectory: masterDirectory, charset: ghost.charset ?? "Shift_JIS", stateDirectory: stateDirectory
-           )
-        {
-            return ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .emulated(session))
+        // Recheck the image on every load, including after a network update.
+        if let module = ContentRoot.shioriModuleURL(for: ghost), let settings = emulatedDLLSettings {
+            do {
+                if let session = try settings.openApprovedShiori(module, masterDirectory: masterDirectory,
+                                                                 charset: ghost.charset ?? "Shift_JIS", stateDirectory: stateDirectory)
+                {
+                    if session.recoveredSave {
+                        showError(ghost.name + "\n" + String(localized: "保存データを読み込めなかったため、前回のバックアップを復元しました。"))
+                    }
+                    let reportFailure: @MainActor @Sendable (String) -> Void = { message in
+                        let text = ghost.name + "\n" + String(localized: "保存に失敗しました。前回の記録を保持しています。空き容量と保存先を確認してください。") + "\n" + message
+                        AppLogStore.shared.error(text, category: "SHIORI", ghostName: ghost.name)
+                        showError(text)
+                    }
+                    return ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .emulated(session), onSaveFailure: reportFailure) { issue in
+                        let detail: String
+                        switch issue {
+                        case let .stopped(failure):
+                            shioriInitializationResults[ghost.id] = (false, "\(Date().formatted()): Windows SHIORI — \(failure)")
+                            detail = String(localized: "Windows版の栞が停止しました。前回の保存データは残っています。") + "\n" + Self.windowsDLLGuidance(failure) + "\n" + failure
+                        case .deniedSaori:
+                            detail = String(localized: "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
+                        }
+                        AppLogStore.shared.error(detail, category: "SHIORI", ghostName: ghost.name)
+                        alertController.showError(detail, title: ghost.name + " — SHIORI")
+                    }
+                }
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = ghost.name + " — " + String(localized: "Windows版の栞を起動できませんでした。")
+                alert.informativeText = Self.windowsDLLGuidance(error.localizedDescription) + "\n\n" + error.localizedDescription
+                let wine = ContentRoot.windowsDLLConfiguration(for: module, charset: ghost.charset ?? "Shift_JIS", allowBundledHost: true)
+                alert.addButton(withTitle: String(localized: "起動しない"))
+                if wine != nil {
+                    alert.addButton(withTitle: String(localized: "Wineで起動"))
+                }
+                let saved = ContentRoot.windowsDLLApprovals
+                let approval = saved.entries.first { $0.role == .shiori && $0.path == module.resolvingSymlinksInPath().path }
+                if approval != nil {
+                    alert.addButton(withTitle: String(localized: "許可を取り消す"))
+                }
+                let choice = alert.runModal()
+                if choice == .alertSecondButtonReturn, let wine {
+                    let session = try WindowsDLLModuleProcessSession(configuration: wine)
+                    winePreferredGhostIDs.insert(ghost.id.standardizedFileURL)
+                    return ExternalSHIORIPersonalityEngine(legacy: legacy, backend: .windowsDLL(session))
+                }
+                if choice.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (wine == nil ? 1 : 2), let approval {
+                    var updated = ContentRoot.windowsDLLApprovals
+                    updated.revoke(approval)
+                    try UserDefaults.standard.set(updated.encoded(), forKey: WindowsDLLApprovals.preferenceKey)
+                }
+                throw error
+            }
         }
         let detectedShiori = ShioriCatalog.identify(
             masterDirectory: masterDirectory,
@@ -5879,6 +5926,25 @@ private struct UtataneRootView: View {
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
+    private static func windowsDLLGuidance(_ detail: String) -> String {
+        if detail.contains("SAORI ") {
+            return String(localized: "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。")
+        }
+        if detail.contains("unsupported Windows dependency") {
+            return String(localized: "同梱ホストが対応していない依存DLLが必要です。macOS版の栞またはWineを選んでください。")
+        }
+        if detail.contains("helper exited") {
+            return String(localized: "設定の「SHIORI」で栞を再読み込みしてください。")
+        }
+        if detail.contains("state") {
+            return String(localized: "栞の保存データとバックアップを確認してください。")
+        }
+        if detail.contains("limit") || detail.contains("timed out") {
+            return String(localized: "処理時間またはメモリの上限に達しました。栞を再読み込みし、繰り返す場合は別の方式を選んでください。")
+        }
+        return String(localized: "付属のDLLや必要な機能を確認し、利用できる場合はmacOS版またはWineを選んでください。")
+    }
+
     private func shioriDiagnosticTargets() -> [SHIORIDiagnosticTarget] {
         model.ghosts.map { ghost in
             let master = ghost.rootDirectory.appending(path: "ghost/master")
@@ -5936,6 +6002,11 @@ private struct UtataneRootView: View {
             }
             var guidance = [String]()
             let requirements = ghostModuleDiagnosticReport(for: ghost, library: module, guidance: &guidance)
+            if let result = shioriInitializationResults[ghost.id], !result.succeeded,
+               result.report.contains("Windows") || result.report.contains("guest ") || result.report.contains("SAORI ")
+            {
+                guidance.insert(Self.windowsDLLGuidance(result.report), at: 0)
+            }
             if !selectionError.isEmpty {
                 guidance.insert(String(localized: "保存した栞の設定を読み取れません。「自動選択に戻す」で設定を解除できます。"), at: 0)
             }
@@ -8849,10 +8920,16 @@ private struct UtataneRootView: View {
         }
         let needsDiscovery = diagnosticModuleCatalog == nil && ghosts.contains { scanner.needsCatalogDiscovery(for: $0, applicationSupportURL: supportURL) }
         guard !unresolved(diagnosticModuleCatalog).isEmpty || needsDiscovery else { return true }
+        var offerLocal = !ContentRoot.windowsDLLCandidates(
+            ghosts, explicit: explicitlySelected, scanner: scanner, support: supportURL, catalog: diagnosticModuleCatalog
+        ).isEmpty
         while !Task.isCancelled {
             var catalog: SignedModuleCatalog?
             var fetchFailure: String?
-            if let client = ModuleCatalogConfiguration.client {
+            if offerLocal {
+                // An installed ghost can start offline without waiting for the catalog.
+                catalog = diagnosticModuleCatalog
+            } else if let client = ModuleCatalogConfiguration.client {
                 do { catalog = try await client.fetch(); diagnosticModuleCatalog = catalog }
                 catch { fetchFailure = ModuleCatalogFailureMessage.describe(error) }
             } else {
@@ -8865,7 +8942,7 @@ private struct UtataneRootView: View {
             let plan = catalog.map { ModuleInstallPlan(moduleIDs: pending.map(\.id), catalog: $0, inventory: inventory, requiredKinds: Dictionary(pending.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })) }
             let downloadable = plan?.moduleIDs ?? []
             let manual = pending.filter { !downloadable.contains($0.id) }
-            let canUseWine = pending.allSatisfy { $0.sourceDLLURL.flatMap { ContentRoot.windowsDLLConfiguration(for: $0) } != nil }
+            let canUseWine = pending.allSatisfy { $0.sourceDLLURL.flatMap { ContentRoot.windowsDLLConfiguration(for: $0, allowBundledHost: true) } != nil }
             let affectedIDs = ghosts.filter { !scanner.unresolved(for: $0, applicationSupportURL: supportURL, catalog: catalog).isEmpty }.map(\.id.standardizedFileURL)
             // Build grants per file before catalog IDs are coalesced across ghosts.
             let grants = ContentRoot.windowsDLLCandidates(ghosts, explicit: explicitlySelected,
@@ -8884,8 +8961,11 @@ private struct UtataneRootView: View {
                 alert.messageText = String(localized: "このゴーストに必要なモジュールがありません")
             } else {
                 alert.messageText = String(localized: "ゴーストに付属のWindows版を使いますか？")
-                lines = grants.map { "\($0.ghostName) — \($0.role.rawValue) · \(URL(filePath: $0.path).lastPathComponent)" }
-                lines.append(String(localized: "Wineは不要です。DLLはこのMac上で動作します。配布元と内容を信頼できる場合だけ許可してください。DLLの変更時は再確認します。"))
+                lines = grants.map {
+                    let relative = $0.path.components(separatedBy: "/ghost/master/").last ?? $0.path
+                    return "\($0.ghostName) — \($0.role.rawValue) · \(relative)"
+                }
+                lines.insert(String(localized: "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。") + "\n", at: 0)
             }
             alert.informativeText = lines.joined(separator: "\n")
             var actions: [String] = []
@@ -8899,6 +8979,9 @@ private struct UtataneRootView: View {
                 button("bundled", String(localized: "Windows版を許可して使う"))
                 // Return should never authorize execution of downloaded code.
                 alert.buttons.last?.keyEquivalent = ""
+            }
+            if offerLocal, catalog == nil, ModuleCatalogConfiguration.client != nil {
+                button("catalog", String(localized: "macOS版を探す"))
             }
             if canUseWine {
                 button("wine", String(localized: "Wineで起動"))
@@ -8917,6 +9000,7 @@ private struct UtataneRootView: View {
             let answer = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard actions.indices.contains(answer) else { return false }
             switch actions[answer] {
+            case "catalog": offerLocal = false; continue
             case "bundled":
                 do {
                     guard grants == ContentRoot.windowsDLLCandidates(ghosts, explicit: explicitlySelected,
@@ -10465,12 +10549,11 @@ enum ContentRoot {
             let master = ghost.rootDirectory.appending(path: "ghost/master")
             let pending = scanner.unresolved(for: ghost, applicationSupportURL: support, catalog: catalog)
                 .filter { !explicit.contains(ghost.id) || $0.kind != "SHIORI" }
-            // Windows SHIORI cannot call back into the app's SAORI registry.
-            if pending.contains(where: { $0.kind == "SAORI" }),
-               pending.contains(where: { $0.kind == "SHIORI" }) ||
-               (!explicit.contains(ghost.id) && shioriModuleURL(for: ghost).map { windowsDLLSettings?.isConfiguredShiori($0, masterDirectory: master) == true } == true)
-            {
-                return []
+            let windowsShiori = !explicit.contains(ghost.id) && (pending.contains { $0.kind == "SHIORI" } ||
+                shioriModuleURL(for: ghost).map { windowsDLLSettings?.isConfiguredShiori($0, masterDirectory: master) == true } == true)
+            if windowsShiori {
+                guard let directory = shioriModuleURL(for: ghost)?.resolvingSymlinksInPath().deletingLastPathComponent(),
+                      pending.filter({ $0.kind == "SAORI" }).allSatisfy({ $0.sourceDLLURL?.resolvingSymlinksInPath().path.hasPrefix(directory.path + "/") == true }) else { return [] }
             }
             for requirement in pending {
                 guard let file = requirement.sourceDLLURL,
@@ -10617,7 +10700,7 @@ enum ContentRoot {
 
     static func windowsDLLConfiguration(
         for dllURL: URL,
-        charset: String = "Shift_JIS"
+        charset: String = "Shift_JIS", allowBundledHost: Bool = false
     ) -> WindowsDLLModuleProcessConfiguration? {
         let environment = ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
@@ -10632,15 +10715,18 @@ enum ContentRoot {
 
         let wineURL = URL(filePath: winePath, directoryHint: .notDirectory)
         let prefixURL = URL(filePath: prefixPath, directoryHint: .isDirectory)
-        #if DEBUG
-            let local = repositoryRoot.appending(path: "Content/Local", directoryHint: .isDirectory)
-            let hostURL = environment["UTATANE_WINDOWS_DLL_HOST"].map {
-                URL(filePath: $0, directoryHint: .notDirectory)
-            } ?? local.appending(path: "WindowsDLLBridge/utatane-dll-host.exe", directoryHint: .notDirectory)
-        #else
-            guard let hostPath = environment["UTATANE_WINDOWS_DLL_HOST"] else { return nil }
-            let hostURL = URL(filePath: hostPath, directoryHint: .notDirectory)
-        #endif
+        let hostURL: URL
+        if let override = environment["UTATANE_WINDOWS_DLL_HOST"] {
+            hostURL = URL(filePath: override)
+        } else if allowBundledHost, let bundled = Bundle.main.url(forResource: "utatane-dll-host", withExtension: "exe") {
+            hostURL = bundled
+        } else {
+            #if DEBUG
+                hostURL = repositoryRoot.appending(path: "Content/Local/WindowsDLLBridge/utatane-dll-host.exe")
+            #else
+                return nil
+            #endif
+        }
         guard [wineURL, prefixURL, hostURL, dllURL].allSatisfy({
             fileManager.fileExists(atPath: $0.path)
         }) else { return nil }

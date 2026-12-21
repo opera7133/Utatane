@@ -31,7 +31,7 @@ macOS 14以降が必要です。
 
 配布されているNARをUtataneへドラッグ＆ドロップしてください。展開済みのSSPフォルダからゴーストやバルーンを取り込むこともできます。詳しくは[コンテンツの管理](Docs/Guide/Content.md)へ。
 
-ゴーストが使うSHIORIや外部モジュールによって、動く範囲は変わります。Windows向けのDLLやexeを使うゴーストには、対応するmacOS用モジュールかWineの設定が必要です。自分のゴーストが動くかどうかは[互換性の確認](Docs/Support/Compatibility.md)で、モジュールの入れ方は[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)で確認できます。
+ゴーストが使うSHIORIや外部モジュールによって、動く範囲は変わります。対応するWindows版SHIORI・SAORIは、起動時に許可すると同梱ホストで使えます。必要なDLLや実行ファイルによっては、macOS用モジュールやWineの設定が必要です。自分のゴーストが動くかどうかは[互換性の確認](Docs/Support/Compatibility.md)で、モジュールの入れ方は[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)で確認できます。
 
 ## 関連リンク
 
@@ -43,6 +43,8 @@ macOS 14以降が必要です。
 ## ライセンス
 
 Utatane本体は[MIT License](LICENSE)です。NAR検証にはIgor Pavlovによるpublic domainの[LZMAデコーダー](packages/content-validator-lzma/NOTICE.txt)も使っています。
+
+同梱の[Windows DLLホスト](tools/windows-saori-host/README.md)は[Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)と静的にリンクし、GPL v2の条件で配布します。ライセンス本文、著作者一覧、ソースとビルド手順はアプリ内の `Contents/Resources/WindowsDLLHost` にあります。
 
 SHIORI・SAORIの配布物とライセンスは[Utatane Modules](https://github.com/opera7133/utatane-modules)で確認できます。モジュールはカタログから追加できます。
 

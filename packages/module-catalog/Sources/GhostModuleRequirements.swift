@@ -48,10 +48,11 @@ public struct GhostModuleRequirements: Sendable {
                 }
             }
         }
+        let approvedShiori = declaredURL.map { configuredWindowsShiori($0, master) } == true
         if !hasMacOSOverride(ghost, master: master), descriptor?.provisioning != .included,
            descriptor?.execution != .externalProcess,
            let declaredURL, declaredURL.pathExtension.lowercased() == "dll",
-           !configuredWindowsShiori(declaredURL, master)
+           !approvedShiori
         {
             let knownID: String? = switch descriptor?.id.rawValue {
             case "yaya": "yaya-6"
@@ -76,6 +77,7 @@ public struct GhostModuleRequirements: Sendable {
             }
         }
 
+        let windowsShiori = approvedShiori || result.contains { $0.kind == "SHIORI" && $0.sourceDLLURL != nil }
         let enumerator = FileManager.default.enumerator(at: master, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
         var candidates = (enumerator?.allObjects as? [URL] ?? []).filter { url in
             url.pathExtension.lowercased() == "dll" && (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
@@ -109,12 +111,15 @@ public struct GhostModuleRequirements: Sendable {
             })
             let moduleID = catalogModule?.id ?? (["saori_cpuid": "saori-cpuid", "proxy_ex": "proxy-ex", "saori_ip": "saori-ip", "ip": "saori-ip", "totp_saori": "totp-saori"][stem] ?? stem)
             let knownSAORI = ["saori_cpuid", "kenonoke", "textcopy2", "mciaudio", "mciaudior", "wmove", "httpc", "proxy_ex", "clipcopy", "textcopy", "saori_ip", "ip", "playwavsound", "totp_saori", "xpath", "timebkn"].contains(stem)
+            // A Windows SHIORI calls its own private SAORI. A macOS module in
+            // the app registry cannot satisfy this LoadLibrary request.
+            let nested = windowsShiori && (stem == "ssu" || dll.deletingLastPathComponent().lastPathComponent.lowercased() == "saori")
             guard dll.standardizedFileURL != declaredURL?.standardizedFileURL,
-                  knownSAORI || catalogModule != nil,
+                  knownSAORI || catalogModule != nil || (nested && isRequestModule(dll, in: master)),
                   seen.insert(dll.standardizedFileURL.path).inserted,
                   !configuredWindowsSaori(dll),
-                  !localLibraryExists(beside: dll, moduleID: moduleID),
-                  !managedLibraryExists(moduleID: moduleID, kind: "saori", root: applicationSupportURL)
+                  windowsShiori || !localLibraryExists(beside: dll, moduleID: moduleID),
+                  windowsShiori || !managedLibraryExists(moduleID: moduleID, kind: "saori", root: applicationSupportURL)
             else { continue }
             result.append(GhostModuleRequirement(
                 id: moduleID,
@@ -122,7 +127,7 @@ public struct GhostModuleRequirements: Sendable {
             ))
         }
         var unique = Set<String>()
-        return result.filter { unique.insert($0.kind + ":" + $0.id).inserted }
+        return result.filter { unique.insert($0.kind + ":" + $0.id + ":" + ($0.sourceDLLURL?.path ?? "")).inserted }
     }
 
     public func missing(
@@ -183,6 +188,17 @@ public struct GhostModuleRequirements: Sendable {
         guard !normalized.hasPrefix("/") else { return nil }
         let candidate = master.appending(path: normalized).standardizedFileURL
         return candidate.path.hasPrefix(master.standardizedFileURL.path + "/") ? candidate : nil
+    }
+
+    /// A saori directory may contain support libraries with no SAORI entry point.
+    private func isRequestModule(_ dll: URL, in master: URL) -> Bool {
+        guard dll.resolvingSymlinksInPath().path.hasPrefix(master.resolvingSymlinksInPath().path + "/"),
+              let attrs = try? dll.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              attrs.isRegularFile == true, attrs.isSymbolicLink != true, let size = attrs.fileSize,
+              size > 0, size <= 16 << 20, let handle = try? FileHandle(forReadingFrom: dll) else { return false }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: size), data.count == size else { return false }
+        return PortableExecutable.isRequestDLL(data)
     }
 
     private func localLibraryExists(beside declared: URL, moduleID: String) -> Bool {

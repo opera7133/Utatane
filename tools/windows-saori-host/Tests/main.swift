@@ -49,11 +49,13 @@ func testContent(_ run: (VirtualFiles) throws -> Void) throws {
     try Data().write(to: dict.appending(path: ".hidden"))
     try Data().write(to: dict.appending(path: "engine.dll"))
     let outside = root.appending(path: "outside")
-    try payload.write(to: outside)
+    try Data("private".utf8).write(to: outside)
     try fm.createSymbolicLink(at: dict.appending(path: "link"), withDestinationURL: outside)
     try fm.createSymbolicLink(at: master.appending(path: "parent"), withDestinationURL: root)
     try fm.linkItem(at: outside, to: dict.appending(path: "hardlink"))
     let fs = VirtualFiles()
+    try reject { try close(VirtualFiles.openRoot(master.appending(path: "parent"))) }
+    try reject { try close(VirtualFiles.openRoot(master.appending(path: "parent/module"))) }
     let fd = try VirtualFiles.openRoot(master)
     defer { close(fd) }
     try fs.mount(fd)
@@ -97,6 +99,18 @@ func testListing(_ fs: VirtualFiles) throws {
         try testContent { fs in
             vm.files = fs
             let dest = try vm.allocate(640)
+            // Exercise guest I/O, including paths that would reach an actual file on the host.
+            for blocked in ["../outside", "..\\outside", "Dic/日本語/../../../outside",
+                            directory + "..\\outside", "\\\\?\\" + directory + "..\\outside",
+                            "Dic/日本語/link", "Dic/日本語/hardlink", "parent/outside"]
+            {
+                let wide = try vm.copy(utf16(blocked + "\0"))
+                guard let encoded = (blocked + "\0").data(using: .shiftJIS) else { throw HostError("test path encoding") }
+                let ansi = try vm.copy(encoded)
+                try expect(try vm.invoke(.CreateFileW, [wide, 0x8000_0000, 0, 0, 3, 0, 0]) == Word.max)
+                try expect(try vm.invoke(.CreateFileA, [ansi, 0x8000_0000, 0, 0, 3, 0, 0]) == Word.max)
+                try expect(try vm.invoke(.FindFirstFileExW, [wide, 1, dest, 0, 0, 0]) == Word.max)
+            }
             let path = try vm.copy(utf16("dic/日本語/start.lua\0"))
             let handle = try vm.invoke(.CreateFileW, [path, 0x8000_0000, 0, 0, 3, 0, 0])
             try expect(handle != Word.max)
@@ -304,6 +318,95 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         try reject { _ = try vm.invoke(.ReleaseSRWLockExclusive, [lock]) }
     }
 
+    func testBridge(_ vm: VM, image: Data, real: Bool = false) throws {
+        let path = try vm.copy(utf16(directory + "Saori\\Example.dll\0"))
+        try expect(try vm.invoke(.GetModuleHandleW, [path]) == 0)
+        try expect(!vm.saori.deniedLoad)
+        try expect(try vm.invoke(.LoadLibraryW, [path]) == 0)
+        try expect(vm.lastError == 126 && vm.saori.deniedLoad)
+        try reject { try vm.saori.register("../outside.dll") { image } }
+        try vm.saori.register("saori/example.dll") { image }
+        try reject { try vm.saori.register("SAORI/Example.dll") { image } }
+        let relative = try vm.copy(Data("saori/example.dll\0".utf8))
+        let absolute = try vm.copy(Data((directory + "saori/example.dll\0").utf8))
+        try expect(try vm.invoke(.LoadLibraryExA, [relative, 0, 8]) == 0)
+        try expect(try vm.invoke(.LoadLibraryExA, [absolute, 0, 9]) == 0)
+        try expect(try vm.invoke(.LoadLibraryExW, [path, 1, 8]) == 0)
+        let handle = try vm.invoke(.LoadLibraryExA, [absolute, 0, 8])
+        try expect(handle != 0)
+        try expect(try vm.invoke(.LoadLibraryW, [path]) == handle)
+        func proc(_ name: String) throws -> Word {
+            try vm.invoke(.GetProcAddress, [handle, vm.copy(Data((name + "\0").utf8))])
+        }
+        try expect(try proc("notAnExport") == 0)
+        for name in ["loadu", "load"] {
+            let fn = try proc(name)
+            if fn == 0 {
+                continue
+            }
+            try expect(try vm.call(fn, [vm.copy(Data(directory.utf8)), Word(directory.utf8.count)]) != 0)
+            break
+        }
+        let fn = try proc("request")
+        try expect(fn != 0)
+        let message = "EXECUTE SAORI/1.0\r\nSender: Utatane\r\nCharset: Shift_JIS\r\nSecurityLevel: local\r\nArgument0: length\r\nArgument1: 日本語\r\n\r\n".data(using: sjis)!
+        let pointer = try vm.copy(bytes(Word(message.count), 4))
+        let reply = try vm.call(fn, [vm.copy(message), pointer])
+        let response = try vm.read(reply, vm.number(pointer))
+        if real {
+            try expect(String(decoding: response, as: UTF8.self).contains("Result: 3"))
+        } else {
+            try expect(response == message)
+        }
+        vm.release(pointer)
+        vm.release(reply)
+        try expect(try vm.invoke(.FreeLibrary, [handle]) == 1)
+        try expect(try proc("request") == fn)
+        let unload = try proc("unload")
+        if unload != 0 {
+            try vm.call(unload)
+        }
+        try expect(try vm.invoke(.FreeLibrary, [handle]) == 1)
+        try expect(try proc("request") == 0)
+    }
+
+    func testLegacyAPI(_ vm: VM) throws {
+        let out = try vm.allocate(592)
+        let size: Word = vm.wide ? 48 : 28
+        try expect(try vm.invoke(.VirtualQuery, [vm.base + 5, out, size]) == size)
+        try expect(try vm.number(out, vm.word) == vm.base)
+        try expect(try vm.invoke(.VirtualQuery, [vm.base, out, size - 1]) == 0)
+        let reservation = try vm.invoke(.VirtualAlloc, [0, 8192, 0x2000, 1])
+        try expect(reservation != 0)
+        try expect(try vm.invoke(.VirtualQuery, [reservation, out, size]) == size)
+        try expect(try vm.number(out + 4 * vm.word) == 0x2000)
+        try expect(try vm.invoke(.VirtualAlloc, [reservation + 1, 128, 0x1000, 4]) == reservation)
+        try vm.put32(reservation, 33)
+        try expect(try vm.invoke(.VirtualAlloc, [reservation, 4096, 0x1000, 4]) == reservation)
+        try expect(try vm.number(reservation) == 33)
+        try expect(try vm.invoke(.VirtualAlloc, [reservation + 4096, 4097, 0x1000, 4]) == 0)
+        try expect(try vm.invoke(.VirtualFree, [reservation, 4096, 0x4000]) == 1)
+        try expect(try vm.invoke(.VirtualAlloc, [reservation, 4096, 0x1000, 4]) == reservation)
+        try expect(try vm.number(reservation) == 0)
+        try expect(try vm.invoke(.VirtualFree, [reservation, 0, 0x8000]) == 1)
+        try expect(try vm.allocate(maxImage + 1) == 0)
+        _ = try vm.invoke(.GlobalMemoryStatus, [out])
+        try expect(try vm.number(out) == 8 + 6 * vm.word)
+        _ = try vm.invoke(.GetSystemInfo, [out])
+        try expect(try vm.number(out + 4) == page)
+        let name = try vm.copy("記録.dat\0".data(using: sjis)!)
+        let handle = try vm.invoke(.CreateFileA, [name, 0x4000_0000, 0, 0, 2, 0, 0])
+        try expect(handle != .max)
+        try expect(try vm.invoke(.SetFilePointer, [handle, 5, 0, 0]) == 5)
+        try expect(try vm.invoke(.SetFilePointer, [handle, 0xFFFF_FFFE, 0, 1]) == 3)
+        try expect(try vm.invoke(.CloseHandle, [handle]) == 1)
+        try expect(try vm.invoke(.GetFileAttributesA, [name]) == 128)
+        let search = try vm.invoke(.FindFirstFileA, [name, out])
+        try expect(search != .max)
+        try expect(try vm.string(out + 44, wide: false) == "記録.dat")
+        try expect(try vm.invoke(.FindClose, [search]) == 1)
+    }
+
     func testExecution(_ dll: Data) throws {
         let vm = try VM(dll)
         try vm.start()
@@ -317,14 +420,24 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         try expect(try vm.invoke(.MultiByteToWideChar, [932, 8, lead, 1, dest, 4]) == 0 && vm.lastError == 1113)
         try reject { _ = try vm.thunk("unknown.dll", "unknown") }
         try reject { try vm.write(vm.base + 4096, Data([0])) }
+        try VM.checkFootprint()
+        try reject { try VM.checkFootprint(limit: 1) }
         try testAPI(vm)
         try testRuntime(vm)
+        try testLegacyAPI(vm)
+        try testBridge(vm, image: dll)
+        if !vm.wide, let path = ProcessInfo.processInfo.environment["UTATANE_EMULATED_SAORI_TEST_DLL"] {
+            let real = try Data(contentsOf: URL(filePath: path))
+            try expect(SHA256.hash(data: real).map { String(format: "%02x", $0) }.joined() == "6de86a33ba550cd8fbe7a365ba6abdb59161275927d7dca1b0a5102bedf89102")
+            try testBridge(VM(dll), image: real, real: true)
+            print("Verified nested SSU request from a PE32 caller")
+        }
         try vm.close()
 
         let path = URL(filePath: CommandLine.arguments[2]).appending(path: "echo.dll")
         try dll.write(to: path)
         let hash = SHA256.hash(data: dll).map { String(format: "%02x", $0) }.joined()
-        func run(_ payload: Data, _ digest: String) throws -> Data {
+        func run(_ payload: Data, _ digest: String, status: Int32 = 0) throws -> Data {
             let p = Process()
             p.executableURL = URL(filePath: CommandLine.arguments[1])
             p.arguments = [path.path, digest, "--state"]
@@ -338,14 +451,23 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
             let result = try outgoing.fileHandleForReading.readToEnd() ?? Data()
             p.waitUntilExit()
             try expect(p.terminationReason == .exit)
-            try expect(try result.number(0) == 0xFFFF_FFFF ? p.terminationStatus == 1 : p.terminationStatus == 0)
+            try expect(p.terminationStatus == status)
             return result
         }
         let state = bytes(2, 4) + Data("{}".utf8)
         let packet = bytes(Word(input.count), 4) + input
         try expect(try run(state + packet, hash) == Data(count: 4) + packet + state)
-        try expect(try run(bytes(3, 4) + Data("{}".utf8), hash).number(0) == 0xFFFF_FFFF)
-        try expect(try run(state, String(repeating: "0", count: 64)).number(0) == 0xFFFF_FFFF)
+        try expect(try run(bytes(3, 4) + Data("{}".utf8), hash, status: 1).number(0) == 0xFFFF_FFFF)
+        try expect(try run(state, String(repeating: "0", count: 64), status: 1).number(0) == 0xFFFF_FFFF)
+        if !vm.wide {
+            var busy = dll
+            busy.replaceSubrange(592 ..< 594, with: [0xEB, 0xFE])
+            try busy.write(to: path)
+            let busyHash = SHA256.hash(data: busy).map { String(format: "%02x", $0) }.joined()
+            let response = try run(state + packet, busyHash, status: 1)
+            try expect(try response.number(4) == 0xFFFF_FFFF)
+            try expect(String(decoding: response.dropFirst(12), as: UTF8.self).contains("execution limit"))
+        }
     }
 #endif
 

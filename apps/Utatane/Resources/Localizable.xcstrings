@@ -3481,6 +3481,64 @@
         }
       }
     },
+    "Windows版の栞が停止しました。前回の保存データは残っています。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Windows SHIORI stopped. The previous save is intact."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows SHIORI가 중지되었습니다. 이전 저장 데이터는 유지됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 版 SHIORI 已停止。上次保存的数据仍然保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 版 SHIORI 已停止。上次儲存的資料仍然保留。"
+          }
+        }
+      }
+    },
+    "Windows版の栞を起動できませんでした。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t start the Windows SHIORI."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows용 SHIORI를 시작할 수 없습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动 Windows 版 SHIORI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動 Windows 版 SHIORI。"
+          }
+        }
+      }
+    },
     "Windows版を許可して使う" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3564,35 +3622,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 Wine 啟動"
-          }
-        }
-      }
-    },
-    "Wineは不要です。DLLはこのMac上で動作します。配布元と内容を信頼できる場合だけ許可してください。DLLの変更時は再確認します。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wine is optional. The DLL runs on this Mac. Allow it only if you trust the source and contents. You’ll be asked again if the DLL changes."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wine 없이 이 Mac에서 DLL이 실행됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无需 Wine。DLL 将在这台 Mac 上运行。请仅在信任来源和内容时允许。DLL 更改后会再次询问。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無需 Wine。DLL 將在這台 Mac 上執行。請只在信任來源和內容時允許。DLL 變更後會再次詢問。"
           }
         }
       }
@@ -3912,6 +3941,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS 系統"
+          }
+        }
+      }
+    },
+    "macOS版を探す" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find a macOS Version"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 버전 찾기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查找 macOS 版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尋找 macOS 版"
           }
         }
       }
@@ -4434,6 +4492,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請選擇相容這台 Mac CPU 的版本，然後重新載入 SHIORI。"
+          }
+        }
+      }
+    },
+    "このMacの利用者権限で動作し、OSのサンドボックスによる隔離はありません。ハッシュ照合はDLL本体のみで、辞書・スクリプトは対象外です。配布元と内容を信頼できる場合だけ許可してください。DLLが変わると再確認します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The host runs with your user privileges on this Mac, without OS sandbox isolation. Only DLLs are hash-checked. Dictionaries and scripts are excluded. Allow only if you trust the source and contents. Changes to a DLL require approval again."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않습니다. 해시 검사는 DLL에만 적용되며 사전과 스크립트는 제외됩니다. 배포처와 내용을 신뢰할 때만 허용하세요. DLL이 변경되면 다시 확인합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序以此 Mac 的用户权限运行，没有操作系统沙盒隔离。仅校验 DLL 的哈希值，词典和脚本不在校验范围内。请仅在信任来源和内容时允许。DLL 更改后会再次询问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程式以此 Mac 的使用者權限執行，沒有作業系統沙盒隔離。僅驗證 DLL 的雜湊值，字典和指令碼不在驗證範圍內。請只在信任來源和內容時允許。DLL 變更後會再次詢問。"
           }
         }
       }
@@ -10412,6 +10499,35 @@
         }
       }
     },
+    "付属のDLLや必要な機能を確認し、利用できる場合はmacOS版またはWineを選んでください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the included DLLs and required features. Choose the macOS version or Wine if available."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "포함된 DLL과 필요한 기능을 확인하고 가능하면 macOS 버전 또는 Wine을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查附带的 DLL 和所需功能。如可用，请选择 macOS 版或 Wine。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查隨附的 DLL 和所需功能。如可用，請選擇 macOS 版或 Wine。"
+          }
+        }
+      }
+    },
     "仮想時刻" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10756,6 +10872,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存的選擇在下次載入時生效。檔案遺失、CPU 不符與啟動失敗可在下方診斷中查看。"
+          }
+        }
+      }
+    },
+    "保存に失敗しました。前回の記録を保持しています。空き容量と保存先を確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save. The previous save is intact. Check free space and the save location."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장하지 못했습니다. 이전 기록은 유지됩니다. 여유 공간과 저장 위치를 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存失败。已保留之前的存档，请检查可用空间和保存位置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存失敗。已保留先前的存檔，請檢查可用空間和儲存位置。"
+          }
+        }
+      }
+    },
+    "保存データを読み込めなかったため、前回のバックアップを復元しました。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read the save file. Restored the previous backup."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 데이터를 읽을 수 없어 이전 백업을 복원했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取存档，已恢复上一次备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取存檔，已還原上一次的備份。"
           }
         }
       }
@@ -11601,6 +11775,35 @@
         }
       }
     },
+    "処理時間またはメモリの上限に達しました。栞を再読み込みし、繰り返す場合は別の方式を選んでください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The time or memory limit was reached. Reload SHIORI. If it happens again, try another runtime."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간 또는 메모리 한도에 도달했습니다. SHIORI를 다시 로드하고, 문제가 반복되면 다른 실행 방식을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达到时间或内存上限。请重新加载 SHIORI，若反复出现此问题，请选择其他运行方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已達時間或記憶體上限。請重新載入 SHIORI，若問題持續，請選擇其他執行方式。"
+          }
+        }
+      }
+    },
     "出力" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12322,6 +12525,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法載入隨附的SHIORI時使用共用安裝版本"
+          }
+        }
+      }
+    },
+    "同梱ホストが対応していない依存DLLが必要です。macOS版の栞またはWineを選んでください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A required DLL is unsupported by the bundled host. Choose a macOS SHIORI or Wine."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장 호스트에서 지원하지 않는 DLL이 필요합니다. macOS용 SHIORI 또는 Wine을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置主机不支持所需的依赖 DLL。请选择 macOS 版 SHIORI 或 Wine。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建主機不支援所需的相依 DLL。請選擇 macOS 版 SHIORI 或 Wine。"
           }
         }
       }
@@ -15110,6 +15342,35 @@
         }
       }
     },
+    "栞からSAORIを直接読み込めませんでした。DLLの許可、栞と同じビット数か、必要な機能が利用できるかを確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI could not load a SAORI directly. Check the DLL approval, matching bitness and required features."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI가 SAORI를 직접 로드할 수 없습니다. DLL 허용 여부, 비트 수 일치 여부와 필요한 기능을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI 无法直接加载 SAORI。请检查 DLL 授权、位数是否一致及所需功能是否可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI 無法直接載入 SAORI。請檢查 DLL 授權、位元數是否一致及所需功能是否可用。"
+          }
+        }
+      }
+    },
     "栞のファイルが見つかりません。配布元のアーカイブと導入先を確認してください。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15135,6 +15396,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到 SHIORI 檔案。請檢查原始壓縮檔及安裝位置。"
+          }
+        }
+      }
+    },
+    "栞の保存データとバックアップを確認してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the SHIORI save file and its backup."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI 저장 데이터와 백업을 확인하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查 SHIORI 存档及备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查 SHIORI 存檔及備份。"
           }
         }
       }
@@ -17542,6 +17832,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定…"
+          }
+        }
+      }
+    },
+    "設定の「SHIORI」で栞を再読み込みしてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload the SHIORI in SHIORI settings."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SHIORI 설정에서 SHIORI를 다시 로드하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 SHIORI 设置中重新加载 SHIORI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 SHIORI 設定中重新載入 SHIORI。"
           }
         }
       }

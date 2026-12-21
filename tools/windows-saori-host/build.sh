@@ -60,6 +60,7 @@ if [[ -n "$contents" ]]; then
     mkdir -p "$resources"
     # Ship the exact corresponding sources, build scripts and notices with every copy.
     cp "$source_dir"/{COPYING,COPYING.LGPL2,COPYING_GLIB,AUTHORS.TXT,CREDITS.TXT} "$resources/"
+    cp README.md "$resources/"
     cp "$work/source.tgz" "$resources/unicorn-$version.tar.gz"
     COPYFILE_DISABLE=1 tar -czf "$resources/host.tar.gz" Sources Tests README.md build.sh test.sh WindowsDLLHost.entitlements -C ../.. LICENSE
 else

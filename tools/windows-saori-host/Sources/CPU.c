@@ -82,7 +82,7 @@ int cpu_write(guest_cpu *cpu, uint64_t address, const void *bytes, size_t size) 
     return uc_mem_write(cpu->engine, address, bytes, size);
 }
 
-int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t count, uint64_t *result) {
+int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t count, uint64_t timeout_us, uint64_t *result) {
     if (count > 4) return UC_ERR_ARG;
     uc_engine *uc = cpu->engine;
     uint32_t flags = 0x202;
@@ -100,7 +100,7 @@ int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t coun
         CHECK(uc_reg_write(uc, UC_X86_REG_ESP, &sp));
         CHECK(uc_mem_write(uc, sp, frame, 4 * (count + 1)));
     }
-    CHECK(uc_emu_start(uc, address, CPU_RETURN, CPU_TIMEOUT_US, 0));
+    CHECK(uc_emu_start(uc, address, CPU_RETURN, timeout_us, 0));
     uint64_t ip = 0;
     CHECK(uc_reg_read(uc, cpu->wide ? UC_X86_REG_RIP : UC_X86_REG_EIP, &ip));
     if (ip != CPU_RETURN) return -1;

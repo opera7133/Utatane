@@ -10,7 +10,7 @@ private let japanese: [Word: String] = [
     26: "0", 27: "0", 28: "/", 29: ":", 30: "yyyy/MM/dd", 0x50: "", 0x51: "-", 0x52: "1", 0x53: "1", 0x54: "0", 0x55: "0",
     0x56: "0", 0x57: "0", 0x1001: "Japanese", 0x1002: "Japan", 0x1004: "932", 0x1005: "H:mm:ss"
 ]
-private let sjis = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosJapanese.rawValue)))
+let sjis = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosJapanese.rawValue)))
 private let codecs: [Word: String.Encoding] = [0: sjis, 1: sjis, 932: sjis, 1252: .windowsCP1252, 65001: .utf8]
 
 /// A CRT can probe every byte, including incomplete CP932 lead bytes. Without
@@ -115,6 +115,16 @@ extension VM {
                   let data = (text + "\0").data(using: unicode ? .utf16LittleEndian : sjis, allowLossyConversion: true) else { return fail(87) }
             return try output(a[2], a[3], data, unicode ? 2 : 1)
         case .GetStringTypeA, .GetStringTypeW, .LCMapStringA, .LCMapStringW:
+            // Legacy CRTs fold ASCII one byte at a time during dictionary parsing.
+            if api == .LCMapStringA, a[3] == 1, a[1] == 0x100 || a[1] == 0x200 {
+                let value = try number(a[2], 1)
+                if value < 128 {
+                    let lower = a[1] == 0x100
+                    let mapped = lower && (65 ... 90).contains(value) ? value + 32 :
+                        !lower && (97 ... 122).contains(value) ? value - 32 : value
+                    return try output(a[4], a[5], Data([UInt8(mapped)]), 1)
+                }
+            }
             let unicode = api == .GetStringTypeW || api == .LCMapStringW
             let encoding: String.Encoding = unicode ? .utf16LittleEndian : sjis
             let unit: Word = unicode ? 2 : 1

@@ -33,12 +33,21 @@ final class VM {
 
     private var cpu: OpaquePointer?
     private var failure: Error?
+    private var calls: UInt32 = 0
+    static func checkFootprint(limit: Int = 512 << 20) throws {
+        var usage = rusage()
+        if getrusage(RUSAGE_SELF, &usage) == 0, usage.ru_maxrss > limit {
+            throw HostError("Windows DLL memory limit exceeded")
+        }
+    }
+
     private var deadline: Word = 0
     private var pages: [UInt32]
     private var free = [Word(0x1000000) ..< Word(0x5000000)]
     private(set) var memory: [Word: Word] = [:]
     private var imports: [Word: (String, WinAPI?)] = [:]
     private var thunks: [String: Word] = [:]
+    private var singleThreadReturns = Set<Word>()
     private var localeStub: Range<Word> = 0 ..< 0
     private var locale: Word = 0
     var command: Word = 0
@@ -47,6 +56,7 @@ final class VM {
     var lastError: Word = 0
     var exceptionFilter: Word = 0
     let started = DispatchTime.now().uptimeNanoseconds
+    let saori = SAORIBridge()
     var files = VirtualFiles()
     let modules = Dictionary(uniqueKeysWithValues: libraries.filter { !$0.value.isEmpty }.keys.sorted().enumerated().map { ($1, Word(0x10001 + $0)) })
 
@@ -99,6 +109,100 @@ final class VM {
         for i in Int(range.lowerBound / page) ..< Int(range.upperBound / page) {
             pages[i] = access
         }
+    }
+
+    // Older runtimes first reserve inaccessible space, then commit smaller
+    // writable chunks. These allocations share the bounded guest heap.
+    private var reservations: [Word: Word] = [:]
+    private var reservedPages = Set<Word>()
+
+    private func reservation(_ address: Word, count: Word) -> Word? {
+        reservations.first { address >= $0.key && count <= $0.value && address - $0.key <= $0.value - count }?.key
+    }
+
+    func virtualAlloc(_ a: [Word]) throws -> Word {
+        guard a[1] > 0, a[1] <= maxImage, [0x1000, 0x2000, 0x3000].contains(a[2]),
+              a[3] == 4 || (a[3] == 1 && a[2] == 0x2000) else { return fail(87) }
+        if a[0] == 0 {
+            let start = try allocate(a[1], virtual: true)
+            guard start != 0 else { return fail(8) }
+            reservations[start] = aligned(a[1])
+            if a[2] == 0x2000 {
+                try decommit(start, count: aligned(a[1]))
+            }
+            return start
+        }
+        guard a[2] == 0x1000, reservation(a[0], count: a[1]) != nil else { return fail(487) }
+        let first = a[0] & ~(page - 1), end = aligned(a[0] + a[1])
+        try check(cpu_protect(cpu, first, Int(end - first), 3))
+        for position in stride(from: first, to: end, by: Int(page)) {
+            reservedPages.remove(position)
+        }
+        return first
+    }
+
+    private func decommit(_ start: Word, count: Word) throws {
+        try check(cpu_protect(cpu, start, Int(count), 0))
+        try write(start, Data(count: Int(count)))
+        for position in stride(from: start, to: start + count, by: Int(page)) {
+            reservedPages.insert(position)
+        }
+    }
+
+    func virtualFree(_ a: [Word]) throws -> Word {
+        if a[2] == 0x8000, a[1] == 0, let length = reservations[a[0]] {
+            try check(cpu_protect(cpu, a[0], Int(length), 3))
+            reservations[a[0]] = nil
+            for position in stride(from: a[0], to: a[0] + length, by: Int(page)) {
+                reservedPages.remove(position)
+            }
+            return release(a[0]) == 0 ? 1 : 0
+        }
+        guard a[2] == 0x4000, let base = reservation(a[0], count: max(1, a[1])),
+              let length = reservations[base], a[1] != 0 || a[0] == base else { return fail(487) }
+        let first = a[0] & ~(page - 1)
+        try decommit(first, count: a[1] == 0 ? length : aligned(a[0] + a[1]) - first)
+        return 1
+    }
+
+    /// Report guest mappings only. MEMORY_BASIC_INFORMATION is 28 / 48 bytes.
+    func virtualQuery(_ a: [Word]) throws -> Word {
+        let length: Word = wide ? 48 : 28
+        guard a[2] >= length else { return fail(122) }
+        let address = a[0] & ~(page - 1)
+        var allocation: Word = 0, protection: Word = 0, kind: Word = 0
+        var end = address &+ page
+        if (base ..< base + size).contains(address) {
+            let index = Int((address - base) / page)
+            allocation = base
+            protection = [1: 2, 3: 4, 5: 32][pages[index]] ?? 1
+            kind = 0x1000000
+            let next = pages[index...].firstIndex { $0 != pages[index] } ?? pages.count
+            end = base + Word(next) * page
+        } else if let start = reservation(address, count: 1), let length = reservations[start] {
+            allocation = start
+            let reserved = reservedPages.contains(address)
+            protection = reserved ? 0 : 4
+            kind = 0x20000
+            while end < start + length, reservedPages.contains(end) == reserved {
+                end += page
+            }
+        } else {
+            let regions: [Range<Word>] = [0x1000000 ..< 0x5000000,
+                                          Word(CPU_STACK_END) - (1 << 20) ..< Word(CPU_STACK_END),
+                                          Word(CPU_TEB) ..< Word(CPU_TEB) + page]
+            if let range = regions.first(where: { $0.contains(address) }) {
+                allocation = range.lowerBound
+                protection = 4
+                kind = 0x20000
+                end = range.upperBound
+            }
+        }
+        let state: Word = allocation == 0 ? 0x10000 : reservedPages.contains(address) ? 0x2000 : 0x1000
+        var info = bytes(address, word) + bytes(allocation, word) + bytes(protection, word)
+        info += bytes(end &- address, word) + bytes(state, 4) + bytes(protection, 4) + bytes(kind, word)
+        try write(a[1], info)
+        return length
     }
 
     func virtualProtect(_ a: [Word]) throws -> Word {
@@ -167,7 +271,7 @@ final class VM {
 
     func string(_ address: Word, wide: Bool) throws -> String {
         let data = try stringBytes(address, unit: wide ? 2 : 1, limit: wide ? 65536 : 260)
-        guard let value = String(data: data, encoding: wide ? .utf16LittleEndian : .ascii) else { throw HostError("invalid guest name") }
+        guard let value = String(data: data, encoding: wide ? .utf16LittleEndian : sjis) else { throw HostError("invalid guest name") }
         return value
     }
 
@@ -200,7 +304,7 @@ final class VM {
     }
 
     @discardableResult func release(_ address: Word) -> Word {
-        guard let length = memory.removeValue(forKey: address) else { return address }
+        guard reservations[address] == nil, let length = memory.removeValue(forKey: address) else { return address }
         var begin = address
         var end = address + heapSpan(length)
         var i = free.firstIndex(where: { $0.lowerBound > address }) ?? free.count
@@ -242,7 +346,12 @@ final class VM {
             }
             localeStub = address ..< address + Word(code.count)
         } else {
-            imports[address] = (String(label), api)
+            // Single-thread critical sections have no observable return value.
+            if api == .EnterCriticalSection || api == .LeaveCriticalSection {
+                singleThreadReturns.insert(address)
+            } else {
+                imports[address] = (String(label), api)
+            }
             code = wide ? Data([0xC3]) : Data([0xC2, UInt8(4 * (api?.slotCount(wide: wide) ?? 0)), 0])
         }
         try check(code.withUnsafeBytes { cpu_write(cpu, address, $0.baseAddress, $0.count) })
@@ -250,11 +359,37 @@ final class VM {
         return address
     }
 
+    func saoriThunk(_ handle: Word, _ name: String) throws -> Word {
+        let key = "saori:\(handle):\(name)"
+        if let existing = thunks[key] {
+            return existing
+        }
+        let address = Word(CPU_THUNKS) + Word(thunks.count) * 32
+        guard address < CPU_RETURN else { throw HostError("too many Windows imports") }
+        // UKADOC exports use cdecl. The calling SHIORI removes the x86 arguments.
+        var ret: UInt8 = 0xC3
+        try check(cpu_write(cpu, address, &ret, 1))
+        thunks[key] = address
+        return address
+    }
+
     private func dispatch(_ address: Word) throws {
-        if localeStub.contains(address) {
+        if localeStub.contains(address) || singleThreadReturns.contains(address) {
             return
         }
         guard DispatchTime.now().uptimeNanoseconds < deadline else { throw HostError("Windows API execution timed out") }
+        calls &+= 1
+        if calls & 255 == 0 {
+            try Self.checkFootprint()
+        }
+        if imports[address] == nil, let result = try saori.invoke(address, caller: self, arguments: { count in
+            var values = [Word](repeating: 0, count: count)
+            try check(cpu_args(cpu, &values, count))
+            return values
+        }) {
+            try check(cpu_result(cpu, result))
+            return
+        }
         guard let (label, api) = imports[address] else { throw HostError("invalid import entry") }
         guard let api else { throw HostError("unsupported Windows API: " + label) }
         var args = [Word](repeating: 0, count: api.slotCount(wide: wide))
@@ -268,10 +403,10 @@ final class VM {
         try check(cpu_result(cpu, invoke(api, args)))
     }
 
-    @discardableResult private func call(_ address: Word, _ args: [Word] = []) throws -> Word {
+    @discardableResult func call(_ address: Word, _ args: [Word] = [], timeout: Word = Word(CPU_TIMEOUT_US)) throws -> Word {
         var result: Word = 0
-        deadline = DispatchTime.now().uptimeNanoseconds + Word(CPU_TIMEOUT_US) * 1000
-        let status = cpu_call(cpu, address, args, args.count, &result)
+        deadline = DispatchTime.now().uptimeNanoseconds + timeout * 1000
+        let status = cpu_call(cpu, address, args, args.count, timeout, &result)
         if let failure {
             throw failure
         }
@@ -279,15 +414,15 @@ final class VM {
         return result
     }
 
-    func start() throws {
+    func start(performLoad: Bool = true) throws {
         for callback in callbacks {
             try call(callback, [base, 1, 0])
         }
         if entry != 0, try call(base + entry, [base, 1, 0]) == 0 {
             throw HostError("DllMain rejected load")
         }
-        if let load = exports["loadu"] ?? exports["load"],
-           try call(load, [copy(Data((directory + "\0").utf8)), Word(directory.utf8.count)]) == 0
+        if performLoad, let load = exports["loadu"] ?? exports["load"],
+           try call(load, [copy(Data((directory + "\0").utf8)), Word(directory.utf8.count)], timeout: 6_800_000) == 0
         {
             throw HostError("DLL rejected load")
         }
@@ -308,8 +443,8 @@ final class VM {
         return try read(result, count)
     }
 
-    func close() throws {
-        if let unload = exports["unload"] {
+    func close(performUnload: Bool = true) throws {
+        if performUnload, let unload = exports["unload"] {
             try call(unload)
         }
         if entry != 0 {
@@ -318,5 +453,6 @@ final class VM {
         for callback in callbacks {
             try call(callback, [base, 0, 0])
         }
+        try saori.close()
     }
 }

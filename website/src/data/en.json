@@ -49,7 +49,7 @@
     "supported": "Supported",
     "basic-rendering-dialogue-mouse-interaction-nar-installation-and-i": "Basic rendering, dialogue, mouse interaction, NAR installation, and individual or batch network updates for managed content.",
     "depends-on-the-ghost": "Depends on the ghost",
-    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "Some SakuraScript, SERIKO, and outfit definitions are unsupported. Windows DLLs and executables do not run directly; some require a configured Wine environment.",
+    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "Some SakuraScript, SERIKO and outfit definitions are unsupported. Approved, compatible Windows SHIORI and SAORI DLLs run in the bundled host. Other DLLs and executables may require Wine.",
     "not-supported-yet": "Not supported yet",
     "windows-specific-fmo-some-sakurascript-and-seriko-features-and-so": "Windows-specific FMO, some SakuraScript and SERIKO features, and some external Windows modules.",
     "ghost-compatibility": "Ghost compatibility",

@@ -81,6 +81,15 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
         let receive: @MainActor @Sendable (Shiori2Compatibility.Result) -> Void
     }
 
+    enum HostIssue: Sendable {
+        case stopped(String)
+        case deniedSaori
+    }
+
+    private let onHostIssue: (@MainActor @Sendable (HostIssue) -> Void)?
+    private var reportedStop = false
+    private var reportedDenial = false
+    private let onSaveFailure: (@MainActor @Sendable (String) -> Void)?
     private let legacy: LegacyContext
     private var mode: Shiori2Compatibility.Mode
     private let backend: Backend
@@ -92,7 +101,12 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
         requestStatus = status
     }
 
-    init(legacy: LegacyContext, backend: Backend, propertyReader: NativeShioriPropertyReader? = nil) {
+    init(legacy: LegacyContext, backend: Backend, propertyReader: NativeShioriPropertyReader? = nil,
+         onSaveFailure: (@MainActor @Sendable (String) -> Void)? = nil,
+         onHostIssue: (@MainActor @Sendable (HostIssue) -> Void)? = nil)
+    {
+        self.onSaveFailure = onSaveFailure
+        self.onHostIssue = onHostIssue
         self.legacy = legacy
         mode = .init(declaration: legacy.version)
         self.backend = backend
@@ -107,7 +121,9 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
             case let .windowsDLL(session): session.close()
             }
         } catch {
+            guard !reportedStop else { return }
             NSLog("SHIORI save failed: %@", error.localizedDescription)
+            await onSaveFailure?(error.localizedDescription)
         }
     }
 
@@ -116,6 +132,34 @@ actor ExternalSHIORIPersonalityEngine: PersonalityEngine {
     }
 
     func response(for event: GhostEvent) async throws -> PersonalityResponse {
+        guard case let .emulated(session) = backend else { return try await performResponse(for: event) }
+        // The failed session stays silent until reloaded. Timer events must not reopen the alert.
+        guard !reportedStop else { return .init(script: nil) }
+        do {
+            let result = try await performResponse(for: event)
+            await reportDeniedLoad(session)
+            return result
+        } catch {
+            if session.isStopped, let onHostIssue {
+                if !reportedStop {
+                    reportedStop = true
+                    await onHostIssue(.stopped(error.localizedDescription))
+                }
+                return .init(script: nil)
+            } else if !session.isStopped {
+                await reportDeniedLoad(session)
+            }
+            throw error
+        }
+    }
+
+    private func reportDeniedLoad(_ session: WindowsEmulatedShiori) async {
+        guard !reportedDenial, session.deniedSaoriLoad else { return }
+        reportedDenial = true
+        await onHostIssue?(.deniedSaori)
+    }
+
+    private func performResponse(for event: GhostEvent) async throws -> PersonalityResponse {
         var context = ShioriEventContext(charset: backend.charset, status: requestStatus)
         if case let .mouseClick(scope, _) = event {
             context.scope = scope

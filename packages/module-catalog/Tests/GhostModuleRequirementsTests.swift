@@ -209,3 +209,32 @@ func `engine discovery and manual shared installs agree with startup`(id: String
     let requirements = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: root.appending(path: "managed"))
     #expect(Set(requirements.filter { $0.kind == "SAORI" }.map(\.id)) == ["mciaudio", "mciaudior"])
 }
+
+@Test func `windows shiori requires separate nested approvals`() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let master = root.appending(path: "ghost/master")
+    var image = Data(count: 1024)
+    let fields: [Int: UInt32] = [0: 0x5A4D, 60: 128, 128: 0x4550, 132: 0x0001_014C, 148: 0x2002_00E0,
+                                 152: 0x10B, 244: 16, 248: 4096, 252: 128, 388: 4096, 392: 512, 396: 512,
+                                 536: 1, 544: 4160, 576: 4176]
+    for (index, value) in fields {
+        withUnsafeBytes(of: value.littleEndian) { image.replaceSubrange(index ..< index + 4, with: $0) }
+    }
+    image.replaceSubrange(592 ..< 600, with: "request\0".utf8)
+    for sub in ["saori", "other/saori"] {
+        try FileManager.default.createDirectory(at: master.appending(path: sub), withIntermediateDirectories: true)
+        try image.write(to: master.appending(path: sub + "/unknown.dll"))
+        try Data().write(to: master.appending(path: sub + "/dependency.dll"))
+    }
+    try Data().write(to: master.appending(path: "custom.dll"))
+    let ghost = InstalledGhost(name: "Test", rootDirectory: root, defaultShellDirectory: root, shioriFilename: "custom.dll")
+    let initial = GhostModuleRequirements().unresolved(for: ghost, applicationSupportURL: root)
+    #expect(initial.map(\.kind) == ["SHIORI", "SAORI", "SAORI"])
+    let scanner = GhostModuleRequirements(configuredWindowsShiori: { _, _ in true }, configuredWindowsSaori: {
+        $0.path.contains("/other/")
+    })
+    let pending = scanner.unresolved(for: ghost, applicationSupportURL: root)
+    #expect(pending.count == 1)
+    #expect(pending.first?.sourceDLLURL?.path.hasSuffix("/ghost/master/saori/unknown.dll") == true)
+}

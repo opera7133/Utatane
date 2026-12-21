@@ -8,19 +8,20 @@ public final class ApplicationAlertController {
 
     public init() {}
 
-    public func showError(_ message: String) {
+    public func showError(_ message: String, title: String? = nil) {
         let presentation = ApplicationErrorPresentation(message: message)
+        let key = (title ?? presentation.title) + "\n" + message
         let now = Date()
-        if let lastDisplayedAt = lastDisplayedAt[message], now.timeIntervalSince(lastDisplayedAt) < 5 {
+        if let lastDisplayedAt = lastDisplayedAt[key], now.timeIntervalSince(lastDisplayedAt) < 5 {
             return
         }
-        guard displayedMessages.insert(message).inserted else { return }
-        defer { displayedMessages.remove(message) }
-        lastDisplayedAt[message] = now
+        guard displayedMessages.insert(key).inserted else { return }
+        defer { displayedMessages.remove(key) }
+        lastDisplayedAt[key] = now
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.icon = NSApplication.shared.applicationIconImage
-        alert.messageText = presentation.title
+        alert.messageText = title ?? presentation.title
         alert.informativeText = presentation.message
         alert.addButton(withTitle: "OK")
         alert.runModal()
