@@ -698,7 +698,7 @@
   "右クリックメニュー" : "Context Menu",
   "表示方法" : "Display Style",
   "自動ではゴーストやシェルのメニュー画像・文字色を使う。指定がなければmacOS標準で表示する。" : "Automatic uses menu images and text colors provided by the ghost or shell. Without custom settings, the macOS menu is used.",
-  "選択順：アプリの明示指定 → ゴーストのshiori.macos → 自動判定（同梱 → 共通導入版）" : "Priority: app selection → ghost shiori.macos → automatic detection (local → shared installation)",
+  "選択順：手動指定 → shiori.macos → 許可済みのWindows版 → 自動判定" : "Priority: manual selection → shiori.macos → approved Windows DLL → automatic detection",
   "macOS用SHIORIの絶対パス" : "Absolute path to macOS SHIORI",
   "ファイルを選ぶ…" : "Choose File…",
   "SHIORIの種類" : "SHIORI type",

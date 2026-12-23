@@ -8,10 +8,69 @@ extension VM {
 
     func invoke(_ api: WinAPI, _ a: [Word]) throws -> Word {
         switch api {
-        case .GetSystemDefaultLangID: return 0x411
+        case .DuplicateHandle:
+            let mask: Word = wide ? .max : 0xFFFF_FFFF
+            guard a[0] == mask, a[1] == mask - 1, a[2] == mask,
+                  let id = (Word(0x21000) ..< 0x21100).first(where: { !threadHandles.contains($0) }) else { return fail(6) }
+            try write(a[3], bytes(id, word))
+            threadHandles.insert(id)
+            return 1
+        case .CloseHandle where threadHandles.remove(a[0]) != nil: return 1
+        case .GetThreadPriority: return threadHandles.contains(a[0]) || a[0] == (wide ? Word.max - 1 : 0xFFFF_FFFE) ? 0 : fail(6, 0x7FFF_FFFF)
+        case .OutputDebugStringA: return 0
+        case .CreateEventA:
+            guard a[3] == 0, let id = (Word(0x22000) ..< 0x22100).first(where: { events[$0] == nil }) else { return fail(50) }
+            events[id] = (a[1] != 0, a[2] != 0)
+            return id
+        case .SetEvent, .ResetEvent:
+            guard events[a[0]] != nil else { return fail(6) }
+            events[a[0]]?.signaled = api == .SetEvent
+            return 1
+        case .WaitForSingleObject:
+            guard let event = events[a[0]] else { return fail(6, .max) }
+            guard event.signaled else { return 258 }
+            if !event.manual {
+                events[a[0]]?.signaled = false
+            }
+            return 0
+        case .CloseHandle where events.removeValue(forKey: a[0]) != nil: return 1
+        case .IsDBCSLeadByteEx:
+            guard a[0] == 0 || a[0] == 932 else { return 0 }
+            let byte = a[1] & 255
+            return (0x81 ... 0x9F).contains(byte) || (0xE0 ... 0xFC).contains(byte) ? 1 : 0
+        case .GetUserDefaultLangID, .GetSystemDefaultLangID: return 0x411
         case .SetThreadLocale: return try textAPI(.IsValidLocale, a) == 1 ? 1 : fail(87)
-        case .DeleteFileA:
-            guard let key = try VirtualFiles.path(string(a[0], wide: false)), let file = files.file(key) else { return fail(2) }
+        case .OpenFileMappingA, .OpenFileMappingW: return fail(2)
+        case .GlobalUnlock: return fail(memory[a[0]] == nil ? 6 : 158)
+        case .EnumDisplayMonitors: return fail(50)
+        case .RegisterClassExA, .RegisterClassExW, .UnregisterClassA, .UnregisterClassW, .CreateWindowExA, .CreateWindowExW, .DestroyWindow: return fail(5)
+        case .FindWindowW, .IsWindow: return 0
+        case .TryEnterCriticalSection: return 1
+        case .InterlockedCompareExchange:
+            let previous = try number(a[0])
+            if previous == a[2] & 0xFFFF_FFFF {
+                try put32(a[0], a[1])
+            }
+            return previous
+        case .FindResourceA, .LockResource, .LoadResource, .SizeofResource: return fail(1813)
+        case .AddVectoredExceptionHandler, .RemoveVectoredExceptionHandler: return 0
+        case .EqualRect:
+            return try read(a[0], 16) == read(a[1], 16) ? 1 : 0
+        case .MoveFileA, .MoveFileW, .MoveFileExW, .CopyFileA, .CopyFileW:
+            let widePath = api != .MoveFileA && api != .CopyFileA
+            let from = try string(a[0], wide: widePath)
+            let to = try string(a[1], wide: widePath)
+            let result: Word
+            if api == .CopyFileA || api == .CopyFileW {
+                result = files.copy(from, to, exclusive: a[2] != 0)
+            } else {
+                let flags = api == .MoveFileExW ? a[2] : 0
+                guard flags & ~11 == 0 else { return fail(87) }
+                result = files.move(from, to, replace: flags & 1 != 0)
+            }
+            return result == 0 ? 1 : fail(result)
+        case .DeleteFileA, .DeleteFileW:
+            guard let key = try VirtualFiles.path(string(a[0], wide: api == .DeleteFileW)), let file = files.file(key) else { return fail(2) }
             guard !file.bundled, !files.handles.values.contains(where: { $0.file === file }) else { return fail(5) }
             files.entries[key] = nil
             return 1
@@ -64,9 +123,16 @@ extension VM {
             return Word(name.count)
         case .GetModuleFileNameA, .GetModuleFileNameW:
             guard a[0] == base || a[0] == 0, a[2] > 0 else { return 0 }
-            let path = String(moduleName.prefix(Int(min(a[2] - 1, Word(moduleName.count))))) + "\0"
-            try write(a[1], api == .GetModuleFileNameW ? utf16(path) : Data(path.utf8))
-            return min(Word(moduleName.count), a[2])
+            let unicode = api == .GetModuleFileNameW
+            let unit = unicode ? 2 : 1
+            guard let path = moduleName.data(using: unicode ? .utf16LittleEndian : sjis, allowLossyConversion: true) else { return fail(1113) }
+            let length = Word(path.count / unit)
+            let copied = Int(min(length, a[2] - 1)) * unit
+            try write(a[1], path.prefix(copied) + Data(count: unit))
+            if length >= a[2] {
+                lastError = 122
+            }
+            return min(length, a[2])
         case .GetModuleHandleA, .LoadLibraryW, .LoadLibraryA, .GetModuleHandleW, .LoadLibraryExA, .LoadLibraryExW:
             if a[0] == 0 {
                 return api == .GetModuleHandleA || api == .GetModuleHandleW ? base : fail(87)
@@ -115,10 +181,13 @@ extension VM {
             let time = Word(Date().timeIntervalSince1970 * 10_000_000) + 116_444_736_000_000_000
             try write(a[0], bytes(time, 8))
             return 0
-        case .FileTimeToSystemTime, .SystemTimeToFileTime, .SystemTimeToTzSpecificLocalTime, .GetTimeZoneInformation: return try timeAPI(api, a)
-        case .GetLocalTime:
+        case .FileTimeToLocalFileTime, .LocalFileTimeToFileTime, .FileTimeToSystemTime, .SystemTimeToFileTime, .SystemTimeToTzSpecificLocalTime, .GetTimeZoneInformation: return try timeAPI(api, a)
+        case .GetLocalTime, .GetSystemTime:
             let date = Date()
-            let cal = Calendar(identifier: .gregorian)
+            var cal = Calendar(identifier: .gregorian)
+            if api == .GetSystemTime {
+                cal.timeZone = .gmt
+            }
             let fields: [Calendar.Component] = [.year, .month, .weekday, .day, .hour, .minute, .second, .nanosecond]
             var values = fields.map { cal.component($0, from: date) }
             values[2] -= 1

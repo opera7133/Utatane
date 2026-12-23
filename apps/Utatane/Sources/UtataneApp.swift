@@ -5899,6 +5899,29 @@ private struct UtataneRootView: View {
         }
     }
 
+    private func approveWindowsShiori(_ id: String) throws -> Bool {
+        func candidate() throws -> WindowsDLLApproval {
+            guard let ghost = model.ghosts.first(where: { $0.id.path == id }),
+                  try GhostShioriSelectionStore().selection(for: ghost.id) == nil,
+                  let grant = ContentRoot.windowsShioriCandidate(for: ghost)
+            else { throw AppError.unsupportedShiori(nil) }
+            return grant
+        }
+        let grant = try candidate()
+        let alert = NSAlert()
+        WindowsDLLApprovalView.configure(alert, grants: [grant])
+        alert.addButton(withTitle: String(localized: "キャンセル")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: String(localized: "Windows版を許可して使う")).keyEquivalent = ""
+        alert.window.defaultButtonCell = nil
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        guard try candidate() == grant else { throw AppError.unsupportedShiori(grant.path) }
+        var approvals = ContentRoot.windowsDLLApprovals
+        approvals.allow([grant])
+        try UserDefaults.standard.set(approvals.encoded(), forKey: WindowsDLLApprovals.preferenceKey)
+        winePreferredGhostIDs.remove(URL(fileURLWithPath: id).standardizedFileURL)
+        return true
+    }
+
     private func showSHIORIDiagnostics(for target: GhostContextMenuTarget) {
         shioriDiagnosticsController?.close()
         let controller = SHIORIDiagnosticsWindowController(
@@ -5907,6 +5930,7 @@ private struct UtataneRootView: View {
                 guard let ghost = model.ghosts.first(where: { $0.id.path == id }) else { return }
                 try GhostShioriSelectionStore().set(path.map { GhostShioriSelection(modulePath: $0, kindID: kind) }, for: ghost.id)
             },
+            approveWindows: approveWindowsShiori,
             reloadSelection: { id in
                 if let runtime = calledGhosts.values.first(where: { $0.ghost.id.path == id }) {
                     await reloadScriptComponents(calledRuntime: runtime)
@@ -5953,7 +5977,10 @@ private struct UtataneRootView: View {
                 macOSModuleFilename: ghost.shioriMacOSFilename
             )
             var module: URL?
-            if ghost.shioriMacOSFilename != nil || winePreferredGhostIDs.contains(ghost.id.standardizedFileURL) {
+            let approved = ContentRoot.shioriModuleURL(for: ghost).map {
+                emulatedDLLSettings?.isConfiguredShiori($0, masterDirectory: master) == true
+            } ?? false
+            if ghost.shioriMacOSFilename != nil || winePreferredGhostIDs.contains(ghost.id.standardizedFileURL) || approved {
                 module = ContentRoot.shioriModuleURL(for: ghost)
             } else if let kind = ConventionalShioriKind(shioriFilename: ghost.shioriFilename) ?? descriptor.flatMap(ConventionalShioriKind.init(descriptor:)),
                       let resolved = try? UtataneModuleResolver(allowsFallback: networkSettings.allowsShioriFallback).moduleURL(for: kind, masterDirectoryURL: master, declaredModuleFilename: ghost.shioriFilename)
@@ -6018,6 +6045,7 @@ private struct UtataneRootView: View {
                 macOSOverride: ghost.shioriMacOSFilename, moduleURL: module,
                 runtimeResult: selectionError + (shioriInitializationResults[ghost.id]?.report ?? "No startup attempt in this app session."),
                 selectionPath: userSelection?.modulePath, selectionKind: userSelection?.kind?.rawValue,
+                canApproveWindows: !approved && selectionError.isEmpty && userSelection == nil && ContentRoot.windowsShioriCandidate(for: ghost) != nil,
                 availableModules: choices, kindIDs: ConventionalShioriKind.allCases.map(\.rawValue),
                 moduleRequirementsReport: requirements, guidance: guidance,
                 additionalInspection: additionalInspection
@@ -10533,6 +10561,13 @@ enum ContentRoot {
             return WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: windowsDLLApprovals)
         }
         return WindowsEmulatedDLLSettings(environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func windowsShioriCandidate(for ghost: InstalledGhost) -> WindowsDLLApproval? {
+        guard bundledWindowsHost != nil, ghost.shioriMacOSFilename == nil,
+              let dll = shioriModuleURL(for: ghost) else { return nil }
+        return WindowsDLLApproval(dll: dll, master: ghost.rootDirectory.appending(path: "ghost/master"),
+                                  role: .shiori, ghostName: ghost.name)
     }
 
     static func windowsDLLCandidates(_ ghosts: [InstalledGhost], explicit: Set<URL>, scanner: GhostModuleRequirements,

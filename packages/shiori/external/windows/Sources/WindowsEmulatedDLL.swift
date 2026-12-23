@@ -233,7 +233,7 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
             guard fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
                 throw WindowsEmulatedDLLError.transport
             }
-            let deadline = Self.now + 8
+            let deadline = Self.now + (includeContent ? 18 : 8)
             if let initial {
                 try send(initial.bytes, deadline: deadline)
             }

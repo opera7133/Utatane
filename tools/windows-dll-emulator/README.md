@@ -54,6 +54,8 @@ UTATANE_WINDOWS_SAORI_APPROVALS=/path/to/saori.json \
 
 `loadu` または `load`、`request`、`unload` を扱う。静的 TLS、ヒープ、時刻、文字コード変換、乱数、単一スレッド向け同期処理、仮想ファイル操作は一部の API に対応。独自の依存 DLL、UPX 圧縮、CLR、通信、独自の Windows 画面、外部プロセスは対象外。
 
+DLLには仮想フォルダ内の実際のファイル名を渡す。ファイル名に合わせて設定や辞書を選ぶ栞も同じ経路で扱える。PE32では `msvcrt.dll` の静的インポートのうち、[初期化関数の呼び出し](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/initterm-initterm-e)、メモリ操作、Cロケールの文字列処理、[ファイル入出力](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fopen-wfopen)の一部に対応する。入出力先はWin32 APIと共通の仮想ファイル。未実装の関数を呼ぶとライブラリ名と関数名を返して停止する。
+
 ### Windows 栞からの SAORI 呼び出し
 
 許可した栞のフォルダ以下にある同じビット数の SAORI を、別の仮想マシンに読み込む。栞のプロセス内にあるため、SAORI のエラーで栞も停止する場合がある。アプリが送るファイル名と SHA-256 の組を最大8件まで登録し、同時に開けるのは2件。起動確認では既知の SAORI、栞のフォルダ直下や `saori/` 内で `request` を公開する DLL を候補にする。ゲストから指定されたパスは照合キーに使い、実ファイルは登録時の相対パスで開いて内容を再検証する。
@@ -70,7 +72,7 @@ PE32・PE32+ のインポート表では、名前と関数番号の両方を読�
 
 フォント一覧など、多数の Reference を受け取る通知に備え、[HeapAlloc](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapalloc) の領域を16バイト単位で管理する。[VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc) はページ単位で確保する。仮想ヒープ全体で64 MiB、同時に65,536個まで。
 
-[VirtualQuery](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualquery) はゲストのメモリ配置を返す。予約と分割コミットに対応する範囲は仮想ヒープ内。ファイル API は [CreateFileA](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea) など一部の ANSI 版でも CP932 を使う。ホストの起動待ちは8秒、要求・保存は各5秒が上限。要求の開始時と API 呼び出し中にプロセスの最大常駐メモリを確認し、512 MiB を超えた場合は停止する。これは定期的な検査であり、OS によるメモリ割当制限とは異なる。
+[VirtualQuery](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualquery) はゲストのメモリ配置を返す。予約と分割コミットに対応する範囲は仮想ヒープ内。ファイル API は [CreateFileA](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea) など一部の ANSI 版でも CP932 を使う。ホストの起動待ちは辞書を読み込む栞で18秒、単独のSAORIで8秒、要求・保存は各5秒が上限。要求の開始時と API 呼び出し中にプロセスの最大常駐メモリを確認し、512 MiB を超えた場合は停止する。これは定期的な検査であり、OS によるメモリ割当制限とは異なる。
 
 ### 仮想ファイルと信頼範囲
 
@@ -84,6 +86,8 @@ SHIORI では DLL と同じフォルダ以下にある通常ファイルを起�
 ## テスト
 
 `mise run check` では PE 解析と仮想ファイルを合成データで検査する。`mise run build-native-dll-host` ではさらに合成 DLL の実行、文字コード変換、ハッシュ照合、プロセス間通信を確認する。
+
+実DLLの任意テストは、上記の `UTATANE_WINDOWS_DLL_NATIVE_HOST` と、`UTATANE_EMULATED_YAYA5_DLL`、`UTATANE_EMULATED_YAYA6_DLL`、`UTATANE_EMULATED_SATORI_DLL`、`UTATANE_EMULATED_KAWARI_DLL` のうち検証したいDLLの絶対パスを設定して `swift test --package-path packages --filter WindowsEmulatedShioriTests` を実行する。指定したDLLを一時フォルダにコピーし、合成辞書とテスト専用の許可情報で起動・会話・終了・再起動を確認する。
 
 ## 参照仕様
 

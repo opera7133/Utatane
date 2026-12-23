@@ -170,6 +170,69 @@ struct WindowsEmulatedShioriTests {
         #expect(!remaining.approvesSaori(dll))
     }
 
+    @Test(arguments: ["YAYA5", "YAYA6", "SATORI", "KAWARI"].filter {
+        ProcessInfo.processInfo.environment["UTATANE_EMULATED_\($0)_DLL"] != nil
+    })
+    func `approved Windows engines read a synthetic dictionary and reopen`(_ engine: String) throws {
+        let source = try URL(filePath: #require(environment["UTATANE_EMULATED_\(engine)_DLL"]))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "master")
+        let state = root.appending(path: "state")
+        try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let yaya = engine.hasPrefix("YAYA")
+        let dll = master.appending(path: yaya ? "renamed.dll" : source.lastPathComponent)
+        try FileManager.default.copyItem(at: source, to: dll)
+        let helper = try URL(filePath: #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"]))
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: engine))
+        var approvals = WindowsDLLApprovals(data: Data())
+        approvals.allow([grant])
+        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: approvals))
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
+        func put(_ name: String, _ text: String) throws {
+            let data = try #require(text.data(using: yaya ? .utf8 : .shiftJIS))
+            try data.write(to: master.appending(path: name))
+        }
+        if yaya {
+            try put("renamed.txt", "charset, UTF-8\r\ndic, test.dic\r\n")
+            try put("test.dic", """
+            request
+            {
+                count++
+                "SHIORI/3.0 200 OK%(CHR(13))%(CHR(10))Charset: UTF-8%(CHR(13))%(CHR(10))Value: hello%(count)%(CHR(13))%(CHR(10))%(CHR(13))%(CHR(10))"
+            }
+
+            """.replacingOccurrences(of: "\n", with: "\r\n"))
+        } else if engine == "SATORI" {
+            try put("dic00.txt", "＊OnBoot\r\n：起動。\r\n\r\n＊OnMouseDoubleClick\r\n：会話。\r\n")
+        } else {
+            try put("kawari.ini", "dict : events.txt\r\n")
+            try put("events.txt", "event.OnBoot : \\0起動\\e\r\nevent.OnMouseDoubleClick : \\0会話\\e\r\n")
+        }
+        for pass in 0 ... 1 {
+            let session = try #require(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
+            for (index, event) in events.enumerated() {
+                let request = GhostEventShioriAdapter().request(for: event)
+                let response = try ShioriMessageParser.parseResponse(session.request(request.serialized()))
+                if yaya {
+                    #expect(response.value == "hello\(pass * events.count + index + 1)")
+                } else if index < 2 {
+                    #expect(response.value?.contains(index == 0 ? "起動" : "会話") == true)
+                } else {
+                    #expect([200, 204].contains(response.statusCode))
+                }
+            }
+            try session.close()
+            if yaya || engine == "SATORI" {
+                let name = yaya ? "renamed_variable.cfg" : "satori_savedata.txt"
+                let file = WindowsShioriState(directory: state, dll: dll.resolvingSymlinksInPath(), digest: grant.digest, previous: nil, bundled: true).file
+                let saved = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: file))
+                #expect(saved[name]?.isEmpty == false)
+                #expect(!FileManager.default.fileExists(atPath: master.appending(path: name).path))
+            }
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_SHIORI_TEST_DLL"] != nil))
     func `renamed haine 153 answers shiori events`() throws {
         let source = try URL(filePath: #require(environment["UTATANE_EMULATED_SHIORI_TEST_DLL"]))
@@ -232,6 +295,7 @@ struct WindowsEmulatedShioriTests {
         try FileManager.default.copyItem(at: source.appending(path: "aosora.dll"), to: dll)
         let digest = try SHA256.hash(data: Data(contentsOf: dll)).map { String(format: "%02x", $0) }.joined()
         try #require([
+            "8960406c3fc43c3accd0c79971cff4e66aa90aba02b1764a1d09d3308adbb30c",
             "5210ca01241f8233ba66481602e490d1d7807ea4a17325bd5891e216d1fe2ad9",
             "7a3731f3a7fa1c715e5f3b9907b983d6d7962c69072de1aa33fba2231fb9df41"
         ].contains(digest))

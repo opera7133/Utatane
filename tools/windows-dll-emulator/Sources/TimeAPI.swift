@@ -33,6 +33,13 @@ extension VM {
             let bias = -TimeZone.current.secondsFromGMT() / 60
             try write(a[0], bytes(Word(bitPattern: Int64(bias)), 4) + Data(count: 168))
             return 0
+        case .FileTimeToLocalFileTime, .LocalFileTimeToFileTime:
+            let ticks = try number(a[0], 8)
+            guard ticks <= Int64.max else { return fail(87) }
+            let bias = Int64(TimeZone.current.secondsFromGMT()) * 10_000_000
+            let (value, overflow) = Int64(ticks).addingReportingOverflow(api == .FileTimeToLocalFileTime ? bias : -bias)
+            guard !overflow, value >= 0 else { return fail(87) }
+            try write(a[1], bytes(Word(value), 8))
         case .FileTimeToSystemTime:
             let ticks = try number(a[0], 8)
             guard ticks <= Int64.max,

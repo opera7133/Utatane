@@ -1,7 +1,7 @@
 import Foundation
 
 extension VM {
-    private func transfer(_ handle: Word, _ buffer: Word, _ requested: Word, writeFile: Bool) throws -> Word? {
+    func transfer(_ handle: Word, _ buffer: Word, _ requested: Word, writeFile: Bool) throws -> Word? {
         guard let h = files.handles[handle], requested <= maxFrame else {
             lastError = files.handles[handle] == nil ? 6 : 87
             return nil

@@ -2,6 +2,24 @@ import Foundation
 
 /// The x86 stdcall stub pops these arguments. On x64 the first four use registers.
 enum WinAPI: String, CaseIterable {
+    case GetUserDefaultLangID
+    case GetSystemTime, GlobalUnlock, LockResource, IsWindow, TryEnterCriticalSection, RemoveVectoredExceptionHandler
+    case AddVectoredExceptionHandler, FindWindowW, SizeofResource, LoadResource
+    case InterlockedCompareExchange, FindResourceA, OpenFileMappingA, OpenFileMappingW
+    case EnumDisplayMonitors
+    case RegisterClassExW, RegisterClassExA, DestroyWindow
+    case UnregisterClassA, UnregisterClassW
+    case CreateWindowExW, CreateWindowExA
+    case EqualRect, MoveFileA, MoveFileW
+    case DeleteFileW
+    case MoveFileExW, CopyFileW, CopyFileA
+
+    case FileTimeToLocalFileTime, LocalFileTimeToFileTime
+    case CreateEventA
+    case SetEvent, ResetEvent
+    case WaitForSingleObject, IsDBCSLeadByteEx
+    case DuplicateHandle
+    case GetThreadPriority, OutputDebugStringA
     case AreFileApisANSI
     case InitializeSRWLock, AcquireSRWLockExclusive, TryAcquireSRWLockExclusive, ReleaseSRWLockExclusive, WakeAllConditionVariable
     case GetConsoleOutputCP, GetCurrentThread, GetProcessHeap, IsDebuggerPresent, GetCommandLineW, GetCommandLineA,
@@ -43,6 +61,23 @@ enum WinAPI: String, CaseIterable {
 
     private var argumentCount: Int {
         switch self {
+        case .GetUserDefaultLangID: 0
+        case .GetSystemTime, .GlobalUnlock, .LockResource, .IsWindow, .TryEnterCriticalSection, .RemoveVectoredExceptionHandler: 1
+        case .AddVectoredExceptionHandler, .FindWindowW, .SizeofResource, .LoadResource: 2
+        case .InterlockedCompareExchange, .FindResourceA, .OpenFileMappingA, .OpenFileMappingW: 3
+        case .EnumDisplayMonitors: 4
+        case .RegisterClassExW, .RegisterClassExA, .DestroyWindow: 1
+        case .UnregisterClassA, .UnregisterClassW: 2
+        case .CreateWindowExW, .CreateWindowExA: 12
+        case .EqualRect, .MoveFileA, .MoveFileW: 2
+        case .DeleteFileW: 1
+        case .MoveFileExW, .CopyFileW, .CopyFileA: 3
+        case .FileTimeToLocalFileTime, .LocalFileTimeToFileTime: 2
+        case .CreateEventA: 4
+        case .SetEvent, .ResetEvent: 1
+        case .WaitForSingleObject, .IsDBCSLeadByteEx: 2
+        case .DuplicateHandle: 7
+        case .GetThreadPriority, .OutputDebugStringA: 1
         case .AreFileApisANSI: 0
         case .InitializeSRWLock, .AcquireSRWLockExclusive, .TryAcquireSRWLockExclusive, .ReleaseSRWLockExclusive, .WakeAllConditionVariable: 1
         case .GetConsoleOutputCP, .GetCurrentThread, .GetProcessHeap, .IsDebuggerPresent, .GetCommandLineW,

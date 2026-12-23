@@ -76,6 +76,13 @@ func testContent(_ run: (VirtualFiles) throws -> Void) throws {
     try expect(fs.createDirectory("profile/save") == 0)
     try expect(fs.copy("dic/日本語/start.lua", "profile/save/data", exclusive: true) == 0)
     try expect(fs.copy("profile/save/data", "dic/日本語/start.lua", exclusive: false) == 5)
+    try expect(fs.move("profile/save/data", "../external", replace: true) == 5)
+    try expect(fs.move("profile/save/data", "dic/日本語/start.lua", replace: true) == 5)
+    try expect(fs.move("dic/日本語/start.lua", "temporary", replace: true) == 2)
+    try expect(fs.move("profile/save/data", "temporary", replace: false) == 0)
+    try expect(fs.copy("temporary", "profile/save/data", exclusive: true) == 0)
+    try expect(fs.move("temporary", "profile/save/data", replace: false) == 183)
+    try expect(fs.move("temporary", "profile/save/data", replace: true) == 0)
     let records = try fs.snapshot()
     let restored = VirtualFiles()
     try restored.restore(records)
@@ -412,9 +419,63 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         try expect(try vm.invoke(.FindClose, [search]) == 1)
     }
 
+    func testDictionaryRuntime(_ dll: Data) throws {
+        let name = "辞書.dll"
+        let vm = try VM(dll, filename: name)
+        try vm.start()
+        let out = try vm.allocate(512)
+        for wide in [false, true] {
+            let encoded = (directory + name).data(using: wide ? .utf16LittleEndian : sjis)!
+            let capacity = Word(encoded.count / (wide ? 2 : 1))
+            let api: WinAPI = wide ? .GetModuleFileNameW : .GetModuleFileNameA
+            try expect(try vm.invoke(api, [vm.base, out, capacity + 1]) == capacity)
+            try expect(try vm.string(out, wide: wide) == directory + name)
+            try expect(try vm.invoke(api, [vm.base, out, capacity]) == capacity && vm.lastError == 122)
+            try expect(try vm.number(out + capacity * (wide ? 2 : 1) - 1, 1) == 0)
+        }
+        let ticks: Word = 133_567_890_123_456_789
+        try vm.write(out, bytes(ticks, 8))
+        try expect(try vm.invoke(.FileTimeToLocalFileTime, [out, out + 8]) == 1)
+        try expect(try vm.invoke(.LocalFileTimeToFileTime, [out + 8, out + 16]) == 1)
+        try expect(try vm.number(out + 16, 8) == ticks)
+        let handle = try vm.invoke(.CreateEventA, [0, 0, 1, 0])
+        try expect(try vm.invoke(.WaitForSingleObject, [handle, 0]) == 0)
+        try expect(try vm.invoke(.WaitForSingleObject, [handle, 0]) == 258)
+        try expect(try vm.invoke(.CloseHandle, [handle]) == 1)
+        if vm.wide {
+            try reject { _ = try vm.thunk("msvcrt.dll", "malloc") }
+            return
+        }
+        func crt(_ function: String, _ args: [Word]) throws -> Word {
+            try vm.call(vm.thunk("msvcrt.dll", function), args)
+        }
+        let memory = try crt("calloc", [7, 2])
+        try expect(vm.memory[memory] == 14)
+        try expect(try crt("calloc", [0xFFFF_FFFF, 0xFFFF_FFFF]) == 0)
+        try expect(try crt("memset", [memory, 65, 5]) == memory)
+        try expect(try crt("strlen", [memory]) == 5)
+        let number = try vm.copy(utf16("-123x\0"))
+        try expect(try crt("wcstol", [number, out, 10]) == 0xFFFF_FF85)
+        try expect(try vm.number(out) == number + 8)
+        let mode = try vm.copy(utf16("rb\0"))
+        for invalid in ["../private", "C:\\outside", "/etc/passwd"] {
+            try expect(try crt("_wfopen", [vm.copy(utf16(invalid + "\0")), mode]) == 0)
+        }
+        vm.files.entries["data"] = .init(Data([1, 2, 3]))
+        let file = try crt("_wfopen", [vm.copy(utf16("data\0")), mode])
+        try expect(try crt("fread", [out, 2, 2, file]) == 1)
+        try expect(try vm.read(out, 3) == Data([1, 2, 3]))
+        try expect(try crt("ferror", [file]) == 0)
+        try expect(try crt("fwrite", [out, 1, 1, file]) == 0)
+        try expect(try crt("ferror", [file]) != 0)
+        try expect(try crt("fclose", [file]) == 0)
+        try reject { _ = try crt("unsupported", []) }
+    }
+
     func testExecution(_ dll: Data) throws {
         let vm = try VM(dll)
         try vm.start()
+        try testDictionaryRuntime(dll)
         try testHeap(vm)
         let input = Data("日本語".utf8)
         try expect(try vm.request(input) == input)

@@ -39,6 +39,7 @@ targets:
           - "$(SRCROOT)/tools/windows-dll-emulator/Tests/main.swift"
           - "$(SRCROOT)/tools/windows-dll-emulator/Sources/CPU.c"
           - "$(SRCROOT)/tools/windows-dll-emulator/Sources/CPU.h"
+          - "$(SRCROOT)/tools/windows-dll-emulator/Sources/CRT.swift"
           - "$(SRCROOT)/tools/windows-dll-emulator/Sources/FileAPI.swift"
           - "$(SRCROOT)/tools/windows-dll-emulator/Sources/Imports.swift"
           - "$(SRCROOT)/tools/windows-dll-emulator/Sources/PE.swift"

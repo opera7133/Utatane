@@ -31,3 +31,15 @@ import Testing
     #expect(recovery.lowerBound < requirements.lowerBound && requirements.lowerBound < details.lowerBound)
     #expect(report.contains("Module file does not exist"))
 }
+
+@Test func `Windows approval is available only for automatic module selection`() {
+    func target(manual: String? = nil, override: String? = nil, available: Bool = true) -> SHIORIDiagnosticTarget {
+        SHIORIDiagnosticTarget(id: "/ghost", name: "probe", selectedFilename: "unknown.dll", macOSOverride: override,
+                               moduleURL: URL(filePath: "/shared/shiori.dylib"), runtimeResult: "not started",
+                               selectionPath: manual, canApproveWindows: available)
+    }
+    #expect(target().canApproveWindows)
+    #expect(!target(manual: "/manual.dylib").canApproveWindows)
+    #expect(!target(override: "shiori.dylib").canApproveWindows)
+    #expect(!target(available: false).canApproveWindows)
+}

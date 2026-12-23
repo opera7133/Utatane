@@ -50,7 +50,7 @@ private func loadVM(_ path: String, digest: String, includeContent: Bool) throws
     let dll = URL(filePath: path)
     let root = try VirtualFiles.openRoot(dll.deletingLastPathComponent())
     defer { close(root) }
-    let vm = try VM(approved(dll.lastPathComponent, digest, relativeTo: root))
+    let vm = try VM(approved(dll.lastPathComponent, digest, relativeTo: root), filename: dll.lastPathComponent)
     try vm.files.mount(root, shioriName: dll.lastPathComponent)
     return vm
 }
@@ -94,7 +94,7 @@ func serve(_ args: [String]) throws {
         }
         try send(data)
     }
-    try vm.start()
+    try vm.start(loadingContent: flags.contains("--content"))
     try reply(Data())
     while let message = try receive() {
         try VM.checkFootprint()

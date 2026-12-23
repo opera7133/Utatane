@@ -24,6 +24,7 @@ final class VirtualFiles {
     final class Handle {
         let file: File
         var position = 0
+        var streamError = false
         let append: Bool
         let writable: Bool
         init(_ file: File, append: Bool, writable: Bool) {
@@ -252,6 +253,17 @@ final class VirtualFiles {
 
     var total: Int {
         entries.values.reduce(0) { $0 + $1.data.count }
+    }
+
+    func move(_ source: String, _ destination: String, replace: Bool) -> Word {
+        guard let old = Self.path(source), let original = entries[old] else { return 2 }
+        guard let new = Self.path(destination), resources[new] == nil, !folders.contains(new),
+              folders.contains(Self.parent(new)), !handles.values.contains(where: { $0.file === original || $0.file === entries[new] }) else { return 5 }
+        guard old != new else { return 0 }
+        guard replace || entries[new] == nil else { return 183 }
+        entries[old] = nil
+        entries[new] = original
+        return 0
     }
 
     func copy(_ source: String, _ destination: String, exclusive: Bool) -> Word {

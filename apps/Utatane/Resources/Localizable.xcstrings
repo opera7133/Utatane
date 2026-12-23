@@ -19547,31 +19547,31 @@
         }
       }
     },
-    "選択順：アプリの明示指定 → ゴーストのshiori.macos → 自動判定（同梱 → 共通導入版）" : {
+    "選択順：手動指定 → shiori.macos → 許可済みのWindows版 → 自動判定" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Priority: app selection → ghost shiori.macos → automatic detection (local → shared installation)"
+            "value" : "Priority: manual selection → shiori.macos → approved Windows DLL → automatic detection"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "선택 순서: 앱 지정 → 고스트 shiori.macos → 자동 감지(동봉 → 공통 설치)"
+            "value" : "선택 순서: 수동 지정 → shiori.macos → 허용한 Windows 버전 → 자동 감지"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择顺序：应用指定 → Ghost 的 shiori.macos → 自动检测（随附 → 共享安装）"
+            "value" : "选择顺序：手动指定 → shiori.macos → 已允许的 Windows 版 → 自动检测"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇順序：應用程式指定 → Ghost 的 shiori.macos → 自動偵測（隨附 → 共用安裝）"
+            "value" : "選擇順序：手動指定 → shiori.macos → 已允許的 Windows 版 → 自動偵測"
           }
         }
       }

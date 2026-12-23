@@ -1,13 +1,13 @@
 import Foundation
 
-let moduleName = directory + "module.dll"
 let kernel = "kernel32.dll"
+let windowAPIs: Set<WinAPI> = [.FindWindowA, .FindWindowW, .IsWindow, .EqualRect, .EnumDisplayMonitors, .RegisterClassExA, .RegisterClassExW, .UnregisterClassA, .UnregisterClassW, .CreateWindowExA, .CreateWindowExW, .DestroyWindow]
 let libraries: [String: Set<WinAPI>] = [
-    kernel: Set(WinAPI.allCases).subtracting([
-        .FindWindowA, .ProcessPrng, .BCryptGenRandom, .SystemFunction036, .NtReadFile, .NtWriteFile, .RtlNtStatusToDosError
+    kernel: Set(WinAPI.allCases).subtracting(windowAPIs).subtracting([
+        .ProcessPrng, .BCryptGenRandom, .SystemFunction036, .NtReadFile, .NtWriteFile, .RtlNtStatusToDosError
     ]),
-    // Static Winsock imports may be unused. Dispatch still rejects every call.
-    "ws2_32.dll": [], "user32.dll": [.FindWindowA], "bcryptprimitives.dll": [.ProcessPrng],
+    // Permit unused static imports from Winsock and Shell32. Calls still fail.
+    "ws2_32.dll": [], "shell32.dll": [], "user32.dll": windowAPIs, "bcryptprimitives.dll": [.ProcessPrng],
     "bcrypt.dll": [.BCryptGenRandom], "advapi32.dll": [.SystemFunction036],
     "api-ms-win-core-synch-l1-2-0.dll": [.WakeByAddressSingle, .WakeByAddressAll],
     "ntdll.dll": [.NtReadFile, .NtWriteFile, .RtlNtStatusToDosError]
@@ -21,6 +21,7 @@ func check(_ status: Int32) throws {
 }
 
 final class VM {
+    let moduleName: String
     let wide: Bool
     let base: Word
     let size: Word
@@ -48,10 +49,14 @@ final class VM {
     private var imports: [Word: (String, WinAPI?)] = [:]
     private var thunks: [String: Word] = [:]
     private var singleThreadReturns = Set<Word>()
-    private var localeStub: Range<Word> = 0 ..< 0
+    private var callbackCode = Set<Word>()
+    private var runtimeImports: [Word: String] = [:]
     private var locale: Word = 0
+    var cLocale: Word = 0
     var command: Word = 0
     var commandW: Word = 0
+    var threadHandles = Set<Word>()
+    var events: [Word: (manual: Bool, signaled: Bool)] = [:]
     var tls: [Word: Word] = [:]
     var lastError: Word = 0
     var exceptionFilter: Word = 0
@@ -60,7 +65,9 @@ final class VM {
     var files = VirtualFiles()
     let modules = Dictionary(uniqueKeysWithValues: libraries.filter { !$0.value.isEmpty }.keys.sorted().enumerated().map { ($1, Word(0x10001 + $0)) })
 
-    init(_ data: Data) throws {
+    init(_ data: Data, filename: String = "module.dll") throws {
+        guard VirtualFiles.valid(filename) else { throw HostError("invalid guest module name") }
+        moduleName = directory + filename
         var pe = try PEImage(data)
         base = pe.base
         wide = pe.wide
@@ -98,7 +105,7 @@ final class VM {
             let vector = try copy(bytes(copy(template), word))
             try write(Word(CPU_TEB) + (wide ? 0x58 : 0x2C), bytes(vector, word))
         }
-        command = try copy(Data((moduleName + "\0").utf8))
+        command = try copy((moduleName + "\0").data(using: sjis, allowLossyConversion: true) ?? Data([0]))
         commandW = try copy(utf16(moduleName + "\0"))
     }
 
@@ -281,7 +288,7 @@ final class VM {
     }
 
     func allocate(_ count: Word, virtual: Bool = false) throws -> Word {
-        guard count <= maxImage, memory.count < 65536 else { return 0 }
+        guard count <= maxImage, memory.count < 262_144 else { return 0 }
         let capacity = virtual ? aligned(max(1, count)) : count
         let length = heapSpan(capacity)
         func startAddress(_ range: Range<Word>) -> Word {
@@ -307,7 +314,15 @@ final class VM {
         guard reservations[address] == nil, let length = memory.removeValue(forKey: address) else { return address }
         var begin = address
         var end = address + heapSpan(length)
-        var i = free.firstIndex(where: { $0.lowerBound > address }) ?? free.count
+        var i = 0, high = free.count
+        while i < high {
+            let mid = (high + i) / 2
+            if free[mid].lowerBound > address {
+                high = mid
+            } else {
+                i = mid + 1
+            }
+        }
         if i < free.count, free[i].lowerBound == end {
             end = free.remove(at: i).upperBound
         }
@@ -332,19 +347,29 @@ final class VM {
             return existing
         }
         let label = key.prefix(192).map { $0.isLetter || $0.isNumber || "_.!@?#-".contains($0) ? $0 : "?" }
-        guard let allowed = libraries[library] else { throw HostError("unsupported Windows dependency: " + String(label)) }
+        let runtime = library == "msvcrt.dll" && !wide
+        guard let allowed = runtime ? Set<WinAPI>() : libraries[library] else { throw HostError("unsupported Windows dependency: " + String(label)) }
         let api = WinAPI(rawValue: name).flatMap { allowed.contains($0) ? $0 : nil }
         let address = Word(CPU_THUNKS) + Word(thunks.count) * 32
         guard address < CPU_RETURN else { throw HostError("too many Windows imports") }
         let code: Data
-        if api == .EnumSystemLocalesA {
+        if runtime, name == "_initterm" {
+            // cdecl. Preserve ESI and call non-null guest constructors in [first, last).
+            code = Data([0x56, 0x8B, 0x74, 0x24, 8, 0x3B, 0x74, 0x24, 12, 0x73, 13,
+                         0x8B, 0x06, 0x83, 0xC6, 4, 0x85, 0xC0, 0x74, 0xF1,
+                         0xFF, 0xD0, 0xEB, 0xED, 0x5E, 0xC3])
+            callbackCode.formUnion(address ..< address + Word(code.count))
+        } else if runtime {
+            runtimeImports[address] = name
+            code = Data([0xC3])
+        } else if api == .EnumSystemLocalesA {
             // Invoke the guest callback once for ja-JP, then return TRUE.
             if wide {
                 code = Data([0x48, 0x89, 0xC8, 0xB9]) + bytes(locale, 4) + Data([0x48, 0x83, 0xEC, 40, 0xFF, 0xD0, 0x48, 0x83, 0xC4, 40, 0xB8, 1, 0, 0, 0, 0xC3])
             } else {
                 code = Data([0x8B, 0x44, 0x24, 4, 0x68]) + bytes(locale, 4) + Data([0xFF, 0xD0, 0xB8, 1, 0, 0, 0, 0xC2, 8, 0])
             }
-            localeStub = address ..< address + Word(code.count)
+            callbackCode.formUnion(address ..< address + Word(code.count))
         } else {
             // Single-thread critical sections have no observable return value.
             if api == .EnterCriticalSection || api == .LeaveCriticalSection {
@@ -374,7 +399,7 @@ final class VM {
     }
 
     private func dispatch(_ address: Word) throws {
-        if localeStub.contains(address) || singleThreadReturns.contains(address) {
+        if callbackCode.contains(address) || singleThreadReturns.contains(address) {
             return
         }
         guard DispatchTime.now().uptimeNanoseconds < deadline else { throw HostError("Windows API execution timed out") }
@@ -382,20 +407,23 @@ final class VM {
         if calls & 255 == 0 {
             try Self.checkFootprint()
         }
-        if imports[address] == nil, let result = try saori.invoke(address, caller: self, arguments: { count in
+        func arguments(_ count: Int) throws -> [Word] {
             var values = [Word](repeating: 0, count: count)
             try check(cpu_args(cpu, &values, count))
             return values
-        }) {
+        }
+        if let name = runtimeImports[address] {
+            try check(cpu_result(cpu, runtimeCall(name, arguments)))
+            return
+        }
+        if imports[address] == nil, let result = try saori.invoke(address, caller: self, arguments: arguments) {
             try check(cpu_result(cpu, result))
             return
         }
         guard let (label, api) = imports[address] else { throw HostError("invalid import entry") }
         guard let api else { throw HostError("unsupported Windows API: " + label) }
-        var args = [Word](repeating: 0, count: api.slotCount(wide: wide))
+        var args = try arguments(api.slotCount(wide: wide))
         // LARGE_INTEGER is passed by value in two consecutive x86 stack slots.
-        let count = args.count
-        try check(cpu_args(cpu, &args, count))
         if !wide, api == .SetFilePointerEx {
             let high = args.remove(at: 2)
             args[1] |= high << 32
@@ -414,7 +442,7 @@ final class VM {
         return result
     }
 
-    func start(performLoad: Bool = true) throws {
+    func start(performLoad: Bool = true, loadingContent: Bool = false) throws {
         for callback in callbacks {
             try call(callback, [base, 1, 0])
         }
@@ -422,7 +450,7 @@ final class VM {
             throw HostError("DllMain rejected load")
         }
         if performLoad, let load = exports["loadu"] ?? exports["load"],
-           try call(load, [copy(Data((directory + "\0").utf8)), Word(directory.utf8.count)], timeout: 6_800_000) == 0
+           try call(load, [copy(Data((directory + "\0").utf8)), Word(directory.utf8.count)], timeout: loadingContent ? 16_000_000 : 6_800_000) == 0
         {
             throw HostError("DLL rejected load")
         }

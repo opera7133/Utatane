@@ -27,14 +27,16 @@ public struct SHIORIDiagnosticTarget: Identifiable, Sendable {
     public let kindIDs: [String]
     public let moduleRequirementsReport: String
     public let guidance: [String]
+    public let canApproveWindows: Bool
 
     public init(
         id: String, name: String, selectedFilename: String?, macOSOverride: String?,
         moduleURL: URL?, runtimeResult: String,
-        selectionPath: String? = nil, selectionKind: String? = nil,
+        selectionPath: String? = nil, selectionKind: String? = nil, canApproveWindows: Bool = false,
         availableModules: [SHIORIModuleChoice] = [], kindIDs: [String] = [], moduleRequirementsReport: String = "", guidance: [String] = [], additionalInspection: (@Sendable () -> String)? = nil
     ) {
         self.selectionPath = selectionPath
+        self.canApproveWindows = canApproveWindows && selectionPath == nil && macOSOverride == nil
         self.selectionKind = selectionKind
         self.availableModules = availableModules
         self.kindIDs = kindIDs
@@ -150,11 +152,12 @@ public enum SHIORIModuleInspector {
 public final class SHIORIDiagnosticsWindowController: NSWindowController {
     public init(targets: [SHIORIDiagnosticTarget], selectedID: String?,
                 saveSelection: @escaping (String, String?, String?) throws -> Void = { _, _, _ in },
+                approveWindows: @escaping (String) throws -> Bool = { _ in false },
                 reloadSelection: @escaping (String) async -> Void = { _ in },
                 refresh: @escaping () async -> [SHIORIDiagnosticTarget])
     {
         let view = SHIORIDiagnosticsView(targets: targets, selectedID: selectedID ?? targets.first?.id ?? "",
-                                         saveSelection: saveSelection, reloadSelection: reloadSelection, refresh: refresh)
+                                         saveSelection: saveSelection, approveWindows: approveWindows, reloadSelection: reloadSelection, refresh: refresh)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 920, height: 700),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
@@ -176,6 +179,7 @@ private struct SHIORIDiagnosticsView: View {
     @State var targets: [SHIORIDiagnosticTarget]
     @State var selectedID: String
     let saveSelection: (String, String?, String?) throws -> Void
+    let approveWindows: (String) throws -> Bool
     let reloadSelection: (String) async -> Void
     let refresh: () async -> [SHIORIDiagnosticTarget]
     @State private var path = ""
@@ -205,7 +209,7 @@ private struct SHIORIDiagnosticsView: View {
             }
             if let target = targets.first(where: { $0.id == selectedID }) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("選択順：アプリの明示指定 → ゴーストのshiori.macos → 自動判定（同梱 → 共通導入版）")
+                    Text("選択順：手動指定 → shiori.macos → 許可済みのWindows版 → 自動判定")
                         .font(.caption)
                     HStack {
                         TextField("macOS用SHIORIの絶対パス", text: $path)
@@ -231,12 +235,15 @@ private struct SHIORIDiagnosticsView: View {
                         Button("選択を保存") { save(path: path, kind: kind.isEmpty ? nil : kind) }
                             .disabled(path.isEmpty)
                         Button("自動選択に戻す") { save(path: nil, kind: nil) }
-                        Button("SHIORIを再読み込み") {
-                            busy = true
-                            Task {
-                                await reloadSelection(selectedID)
-                                targets = await refresh(); revision += 1; busy = false
-                            }
+                        Button("SHIORIを再読み込み") { reload(target.id) }
+                    }
+                    if target.canApproveWindows {
+                        Button("Windows版を許可して使う") {
+                            do {
+                                if try approveWindows(target.id) {
+                                    reload(target.id)
+                                }
+                            } catch { errorMessage = error.localizedDescription }
                         }
                     }
                     Text("保存した選択は次回の読み込みから適用する。指定先の消失・CPU不一致・起動失敗は下の診断で確認できる。")
@@ -267,6 +274,15 @@ private struct SHIORIDiagnosticsView: View {
             let result = await SHIORIModuleInspector.inspect(target)
             guard !Task.isCancelled else { return }
             report = result
+        }
+    }
+
+    private func reload(_ id: String) {
+        busy = true
+        errorMessage = ""
+        Task {
+            await reloadSelection(id)
+            targets = await refresh(); revision += 1; busy = false
         }
     }
 
