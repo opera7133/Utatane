@@ -1485,7 +1485,7 @@ private struct WindowsDLLPermissionSection: View {
     var body: some View {
         let approvals = WindowsDLLApprovals(data: saved)
         Section("Windows版DLLの実行許可") {
-            Text("対応するDLLはゴーストの起動時に許可できます。取り消しは次回の読み込みから有効です。")
+            Text("ゴーストの起動時や「プラグイン」メニューで実行を許可できます。取り消しは次回の読み込みから有効です。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(approvals.entries) { entry in

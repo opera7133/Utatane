@@ -182,7 +182,7 @@ let package = Package(
         ),
         .target(
             name: "UtatanePlugin",
-            dependencies: ["UtataneCore", "UtataneShiori", "UtataneModuleHost", "UtataneNativeSaori", "UtatanePOSIXShiori"],
+            dependencies: ["UtataneCore", "UtataneShiori", "UtataneModuleHost", "UtataneNativeSaori", "UtatanePOSIXShiori", "UtataneWindowsShiori"],
             path: "plugin/Sources"
         ),
         .target(
@@ -302,7 +302,7 @@ let package = Package(
         ),
         .testTarget(
             name: "UtatanePluginTests",
-            dependencies: ["UtatanePlugin"],
+            dependencies: ["UtatanePlugin", "UtataneWindowsShiori"],
             path: "plugin/Tests"
         ),
         .testTarget(

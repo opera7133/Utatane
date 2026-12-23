@@ -8,6 +8,7 @@ public struct WindowsDLLApproval: Codable, Equatable, Identifiable, Sendable {
     public enum Role: String, Codable, Sendable {
         case shiori = "SHIORI"
         case saori = "SAORI"
+        case plugin = "PLUGIN"
     }
 
     public let path: String

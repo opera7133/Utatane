@@ -1,4 +1,4 @@
-# Windows SHIORI・SAORI 互換ホスト
+# Windows SHIORI・SAORI・PLUGIN 互換ホスト
 
 Wine なしで、明示的に許可した x86・x64 Windows DLL を別プロセスで実行する。Swift が PE の解析、Windows API の一部、仮想ファイル、アプリとの通信を担当する。C から [Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4) を呼び出し、DLL の CPU 命令をエミュレートする。DLL 名やゴースト名による登録は不要。DLL が要求する Windows API と、栞から SAORI を呼び出す経路によって対応範囲が変わる。
 
@@ -25,7 +25,7 @@ export UTATANE_WINDOWS_DLL_NATIVE_HOST="$PWD/.generated-hosts/utatane-windows-dl
 
 ビルドは Unicorn のソースを取得して SHA-256 を照合し、x86 系のエミュレーターだけを静的にリンクする。上流のアーカイブから事前ビルド済みのテスト実行ファイル `tests/regress/x86_vex` だけを除き、対応する `x86_vex.c` を含むソース一式をビルドと配布に使う。オフラインでは `UNICORN_SOURCE_ARCHIVE` に上流のアーカイブまたはアプリ内の `unicorn-2.1.4.tar.gz` の絶対パスを指定する。Unicorn のライセンスは [COPYING](https://github.com/unicorn-engine/unicorn/blob/2.1.4/COPYING) を参照。
 
-信頼する DLL の実パス（シンボリックリンク解決後の絶対パス）と小文字の SHA-256 を、配布物と分けた JSON に登録する。値は `shasum -a 256 /path/to/module.dll` で確認できる。栞と SAORI 用に別々のファイルを使い、試す側だけ指定できる。
+信頼する DLL の実パス（シンボリックリンク解決後の絶対パス）と小文字の SHA-256 を、配布物と分けた JSON に登録する。値は `shasum -a 256 /path/to/module.dll` で確認できる。栞・SAORI・プラグインの用途ごとに別々のファイルを使い、試す側だけ指定できる。
 
 macOS の一時フォルダでは `/private/tmp` が `/tmp` として扱われることがある。許可リストのキーは次のコマンドでアプリと同じ表記を確認できる。
 
@@ -43,11 +43,13 @@ swift -e 'import Foundation; print(URL(filePath: CommandLine.arguments[1]).resol
 UTATANE_WINDOWS_DLL_NATIVE_HOST="$PWD/.generated-hosts/utatane-windows-dll-host" \
 UTATANE_WINDOWS_SHIORI_APPROVALS=/path/to/shiori.json \
 UTATANE_WINDOWS_SAORI_APPROVALS=/path/to/saori.json \
+UTATANE_WINDOWS_PLUGIN_APPROVALS=/path/to/plugin.json \
   /path/to/Utatane.app/Contents/MacOS/Utatane
 ```
 
 - SHIORI は `ghost/master` 内の宣言先 DLL が対象。利用者によるネイティブ栞の指定、設定済みの Wine 優先指定、作者による macOS 版の指定が先に適用される。その後、許可した DLL が辞書による栞推定より優先される。
 - SAORI は美坂など共通 SAORI レジストリを使う栞が対象。macOS 用の候補が優先される。開発用パレットの通常 SAORI 診断で `Windows DLL (emulated)`、未対応 API、ハッシュの不一致を確認できる。
+- PLUGIN はプラグインの宣言先 DLL が対象。プラグインメニューから個別に許可する。[PLUGIN/2.0](https://github.com/ukatech/ukadoc-spec/blob/main/spec/plugin.md) の電文を扱い、SHIORI 用の SAORI 許可とは独立したプロセスで実行する。
 - DLL の更新時は新しい内容を確認し、JSON を更新してからゴーストを再読み込みする。実行時にヘルパーがイメージの SHA-256 を照合する。
 
 ## 対応範囲
@@ -76,7 +78,7 @@ PE32・PE32+ のインポート表では、名前と関数番号の両方を読�
 
 ### 仮想ファイルと信頼範囲
 
-SHIORI では DLL と同じフォルダ以下にある通常ファイルを起動時に読み取り専用で取り込む。栞がこれらを辞書や実行可能なスクリプトとして扱う場合がある。SHA-256 の照合対象は DLL 本体に限られるため、配布物全体を確認し、許可リストや個人情報は別の場所に保管する。辞書の更新は栞の再起動で反映される。
+SHIORI と PLUGIN では DLL と同じフォルダ以下にある通常ファイルを起動時に読み取り専用で取り込む。栞がこれらを辞書や実行可能なスクリプトとして扱う場合がある。SHA-256 の照合対象は DLL 本体に限られるため、配布物全体を確認し、許可リストや個人情報は別の場所に保管する。辞書の更新は栞の再起動で反映される。
 
 - 入力はファイルごとに 8 MiB、合計 32 MiB、フォルダを含めて最大 4,096 項目。ドットで始まる名前、シンボリックリンク、複数のハードリンクを持つファイル、拡張子が dll・exe・dylib・so のファイル、8 MiB を超えるファイルは対象外。
 - Windows 側では仮想ルート以下の相対パスと仮想絶対パスを扱う。大文字と小文字を同一視し、最大 32 階層。親への移動、別ドライブ、ネットワークパスは対象外。ファイル検索は A 系と W 系 API の単一フォルダ内で `*` と `?` に対応。
@@ -88,6 +90,8 @@ SHIORI では DLL と同じフォルダ以下にある通常ファイルを起�
 `mise run check` では PE 解析と仮想ファイルを合成データで検査する。`mise run build-native-dll-host` ではさらに合成 DLL の実行、文字コード変換、ハッシュ照合、プロセス間通信を確認する。
 
 実DLLの任意テストは、上記の `UTATANE_WINDOWS_DLL_NATIVE_HOST` と、`UTATANE_EMULATED_YAYA5_DLL`、`UTATANE_EMULATED_YAYA6_DLL`、`UTATANE_EMULATED_SATORI_DLL`、`UTATANE_EMULATED_KAWARI_DLL` のうち検証したいDLLの絶対パスを設定して `swift test --package-path packages --filter WindowsEmulatedShioriTests` を実行する。指定したDLLを一時フォルダにコピーし、合成辞書とテスト専用の許可情報で起動・会話・終了・再起動を確認する。
+
+PLUGIN/2.0 の任意テストでは `UTATANE_WINDOWS_DLL_NATIVE_HOST` と `UTATANE_EMULATED_PLUGIN_DIRECTORY` にホストと信頼するプラグインのディレクトリをそれぞれ指定し、`swift test --package-path packages --filter WindowsEmulatedPluginTests` を実行する。`version` でバージョン情報、`OnMenuExec` で Script または Event が返るプラグインを一時コピーして使う。保存先は `State/Plugins` 以下に相当するテスト用フォルダ。
 
 ## 参照仕様
 

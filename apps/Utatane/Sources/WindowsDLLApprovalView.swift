@@ -5,6 +5,15 @@ import UtataneWindowsShiori
 struct WindowsDLLApprovalView: View {
     let grants: [WindowsDLLApproval]
 
+    static func confirm(_ grant: WindowsDLLApproval) -> Bool {
+        let alert = NSAlert()
+        configure(alert, grants: [grant])
+        alert.addButton(withTitle: String(localized: "キャンセル")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: String(localized: "Windows版を許可して使う")).keyEquivalent = ""
+        alert.window.defaultButtonCell = nil
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     static func configure(_ alert: NSAlert, grants: [WindowsDLLApproval]) {
         alert.messageText = grants.count == 1
             ? String(localized: "Windows版DLLを実行しますか？")

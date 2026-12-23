@@ -43,13 +43,13 @@
     "runs-with-an-additional-runtime": "追加ランタイムで動く",
     "experimental-support-connects-to-the-perl-script-bundled-with-the": "ゴースト付属のPerlスクリプトへ接続する実験的対応です。互換性のあるPerl環境を別途用意する必要があります。",
     "wine-for-some-add-ons": "ゴースト付属のWindows版を使う",
-    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "対応するSHIORI・SAORIは、起動時に許可すると同梱ホストで動きます。ほかのDLLやexeにはWineが必要な場合があります。",
+    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "対応するWindows版SHIORI・SAORI・プラグインは許可後に同梱ホストで動きます。ほかのDLLやexeにはWineが必要な場合があります。",
     "not-every-ghost-is-at-home-yet": "全部動く、とはまだ言えない。",
     "even-ghosts-using-the-same-engine-can-depend-on-different-feature": "同じエンジンでも、使っている機能によって動作は変わります。お気に入りを連れてくる前に、対応範囲を確認してください。",
     "supported": "対応していること",
     "basic-rendering-dialogue-mouse-interaction-nar-installation-and-i": "基本の表示・会話・マウス操作、NAR導入、各種コンテンツの個別・一括ネットワーク更新。",
     "depends-on-the-ghost": "ゴーストによること",
-    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "SakuraScriptやSERIKO、着せ替えは一部未対応です。対応するWindows版SHIORI・SAORIは許可後に同梱ホストで使えます。ほかのDLLやexeにはWineが必要な場合があります。",
+    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "SakuraScriptやSERIKO、着せ替えは一部未対応です。対応するWindows版SHIORI・SAORI・プラグインは許可後に同梱ホストで使えます。ほかのDLLやexeにはWineが必要な場合があります。",
     "not-supported-yet": "まだできないこと",
     "windows-specific-fmo-some-sakurascript-and-seriko-features-and-so": "Windows固有のFMOと、一部のSakuraScript・SERIKO・Windows向け外部モジュール。",
     "ghost-compatibility": "ゴーストごとの対応状況",
@@ -73,7 +73,7 @@
     "what-is-ukagaka": "そもそも伺かって何？",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "デスクトップにキャラクターを立たせ、会話や反応を楽しむ仕組みと文化です。本体アプリを「ベースウェア」、キャラクターと会話データを「ゴースト」、見た目を「シェル」、吹き出しを「バルーン」と呼びます。UtataneはmacOS向けのベースウェアです。",
     "do-i-need-wine": "Wineは必要？",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。ゴーストに付属する対応済みのWindows版SHIORI・SAORIも、起動時に許可すれば同梱ホストで動きます。ほかのDLLや実行ファイルが必要な場合はWineを使うことがあります。里珠には別途Perl環境が必要です。",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。対応するWindows版SHIORI・SAORIはゴーストの起動時に、プラグインは「プラグイン」メニューで許可すると同梱ホストで動きます。ほかのDLLや実行ファイルにはWineが必要な場合があります。里珠には別途Perl環境が必要です。",
     "can-i-run-sakura-and-unyuu": "さくらとうにゅうも動く？",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia付属のfirstは、対応版の会話データを読み取る専用の仕組みでWineなしに動作します。ファイルは同梱していないので、正規に入手したものを自分で用意してください。一般のWindows DLLを実行する機能ではありません。",
     "does-it-support-other-languages": "日本語以外でも使える？",
@@ -130,7 +130,7 @@
       [
         "06",
         "SHIORI・SAORIの実行方法",
-        "<p>画面、イベント配送、SakuraScript解析はSwift側に置き、SHIORIとは<code>PersonalityEngine</code>という共通境界で接続します。対応するSHIORI・SAORIの共通導入版は署名付きカタログから取得し、ゴースト同梱版を優先します。未知のmacOS用モジュールは標準ABIで読み込みます。対応するWindows版SHIORI・SAORIは許可後に同梱ホストで実行します。設定済みのWine上の補助ホストへ電文を渡す方法もあります。</p><p>配布物は読み取り元として扱い、変数や学習データはApplication Supportのゴースト別領域へ保存します。対応エンジンでも未実装命令、Windows固有API、外部DLL、全分岐の一致までは保証しません。詳しくは<a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>を見てください。</p>"
+        "<p>画面、イベント配送、SakuraScript解析はSwift側に置き、SHIORIとは<code>PersonalityEngine</code>という共通境界で接続します。対応するSHIORI・SAORIの共通導入版は署名付きカタログから取得し、ゴースト同梱版を優先します。未知のmacOS用モジュールは標準ABIで読み込みます。対応するWindows版SHIORI・SAORI・プラグインは許可後に同梱ホストで実行します。設定済みのWine上の補助ホストへ電文を渡す方法もあります。</p><p>配布物は読み取り元として扱い、変数や学習データはApplication Supportのゴースト別領域へ保存します。対応エンジンでも未実装命令、Windows固有API、外部DLL、全分岐の一致までは保証しません。詳しくは<a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>を見てください。</p>"
       ]
     ],
     "trouble": "うまく動かないときは、ゴースト名、Utataneのバージョン、起きたことを添えてGitHub Issuesへ報告してください。互換性は開発中で、すべてのゴーストや機能の動作を保証するものではありません。",

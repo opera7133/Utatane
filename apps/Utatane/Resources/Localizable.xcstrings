@@ -6874,6 +6874,35 @@
         }
       }
     },
+    "ゴーストの起動時や「プラグイン」メニューで実行を許可できます。取り消しは次回の読み込みから有効です。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow DLLs when a ghost starts or from the Plugins menu. Revoking permission takes effect on the next load."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고스트를 시작할 때나 플러그인 메뉴에서 DLL 실행을 허용할 수 있습니다. 권한 취소는 다음에 불러올 때 적용됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在角色启动时或从“插件”菜单允许运行 DLL。撤销权限将在下次加载时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在角色啟動時或從「外掛」選單允許執行 DLL。撤銷權限將於下次載入時生效。"
+          }
+        }
+      }
+    },
     "ゴーストを呼ぶ" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13308,35 +13337,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已識別的SHIORI"
-          }
-        }
-      }
-    },
-    "対応するDLLはゴーストの起動時に許可できます。取り消しは次回の読み込みから有効です。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow compatible DLLs when a ghost starts. Revoking permission takes effect on the next load."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "고스트를 시작할 때 호환되는 DLL을 허용할 수 있습니다. 취소는 다음 로드부터 적용됩니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可在角色启动时允许运行兼容的 DLL。撤销权限将在下次加载时生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可在角色啟動時允許執行相容的 DLL。撤銷權限將於下次載入時生效。"
           }
         }
       }

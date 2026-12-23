@@ -9,10 +9,10 @@ struct WindowsShioriState: Sendable {
     let backup: URL
     private let legacy: [URL]
 
-    init(directory: URL, dll: URL, digest: String, previous: String?, bundled: Bool) {
+    init(directory: URL, dll: URL, digest: String, previous: String?, bundled: Bool, role: WindowsDLLApproval.Role = .shiori) {
         func url(_ key: String) -> URL {
             let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-            return directory.appending(path: "windows-shiori-\(hash).json")
+            return directory.appending(path: "windows-\(role.rawValue.lowercased())-\(hash).json")
         }
         let prefix = dll.path + "\0"
         file = url(prefix + (bundled ? "installed-v2" : digest))
@@ -24,8 +24,8 @@ struct WindowsShioriState: Sendable {
         case invalid, conflict
         var errorDescription: String? {
             switch self {
-            case .invalid: "Invalid Windows SHIORI state"
-            case .conflict: "Windows SHIORI state changed during this session"
+            case .invalid: "Invalid Windows DLL state"
+            case .conflict: "Windows DLL state changed during this session"
             }
         }
     }

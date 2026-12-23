@@ -6,10 +6,10 @@ SSP向けプラグインの構成はそのまま使えます。Utataneでは`Plu
 
 | 項目 | Utataneでの扱い |
 | --- | --- |
-| YAYA、AKARI、里々、華和梨、MISAKA、KAGARI製プラグイン | 対応する同梱または導入済みのdylibで実行します |
+| YAYA、AKARI、里々、華和梨、MISAKA、KAGARI製プラグイン | 通常は対応する同梱または導入済みのdylibで実行します |
 | macOS版の併記 | SSP向けの`filename`を残し、Utatane向けに`filename.macos`を追加できます（Utatane独自項目） |
 | 独自プラグイン | macOS用dylibとして、通常の伺かモジュールと同じexport名で接続します（下記ABI） |
-| Windows DLLプラグイン | 同梱ホストの対象外です。対応dylibがなく選択先が`.dll`の場合だけ、Wine経由の汎用Windows DLLホストへ接続します。互換性の保証はありません |
+| Windows DLLプラグイン | 対応するPLUGIN/2.0のDLLは「プラグイン」メニューで許可すると同梱ホストで実行できます。一部はWine経由でも利用できます |
 | プラグイン素材のパス | 画像・音声は発信元プラグインのフォルダ基準。相対パスとシンボリックリンクで基準フォルダの外へは出られません |
 
 ```text
@@ -52,9 +52,15 @@ void *request(void *request_message, int32_t *message_length);
 
 ## Windows DLLプラグイン
 
-Windows DLLプラグインは、SHIORI・SAORI用の同梱ホストの対象外です。対応するdylibを見つけられず、選択された`filename`または`filename.macos`が`.dll`の場合だけ、Wine経由の汎用Windows DLLホストへ接続します。Wine未設定の場合は読み込めません。必要なのはWine、`utatane-dll-host.exe`、対象プラグインDLLです。場所は`UTATANE_WINE_EXECUTABLE`、`UTATANE_WINE_PREFIX`、`UTATANE_WINDOWS_DLL_HOST`で指定できます。
+[PLUGIN/2.0](https://github.com/ukatech/ukadoc-spec/blob/main/spec/plugin.md)の`request`を公開するWindows版DLLの一部は、Wineなしで同梱ホストから使えます。「プラグイン」メニューで対象を選び、「Windows版を許可して使う」を押します。確認画面ではプラグイン名、用途（PLUGIN）、ファイルの場所を確認してください。許可するとプラグイン一覧を再読み込みし、選んだプラグインに`OnMenuExec`を送ります。
 
-この経路はWindowsプラグイン一般の互換性を保証しません。外部EXE、COM、独自UIなどへ依存するプラグインは動作しない場合があります。Wineの初回設定が完了するまで起動に時間がかかることがあります。
+- プラグインに`filename.macos`がある場合は、その指定先が対象です。選択先がDLLなら、許可したWindows版が辞書から推定したmacOS用モジュールに優先します。
+- 許可はDLLの場所・SHA-256・用途ごとに記録します。SHIORIやSAORIの許可とは独立しています。取り消しは設定の「SHIORI」→「Windows版DLLの実行許可」から行い、次の読み込みから反映されます。
+- 同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。DLLと同じフォルダ以下の辞書・スクリプトはハッシュ照合の対象外です。配布物全体を信頼できる場合だけ許可してください。
+- 起動時の`version`応答で文字コードを設定し、以後のGET・NOTIFYを同じプロセスに送ります。DLLフォルダの配布ファイルは読み取り専用です。仮想フォルダで作成した保存データは、正常終了時に`State/Plugins`以下へプラグインごとに記録します。macOS版やWineとは別の保存先です。
+- PLUGIN/1.0専用DLL、独自の依存DLL、外部EXE、COM、Windowsの画面、通信やプラグインDLLからのSAORI直接読み込みが必要な処理は同梱ホストの対象外です。
+
+汎用のWindows DLLとして認識されたプラグインでは、Wineと`utatane-dll-host.exe`を使う経路もあります。場所は`UTATANE_WINE_EXECUTABLE`、`UTATANE_WINE_PREFIX`、`UTATANE_WINDOWS_DLL_HOST`で指定できます。Wineの初回設定が完了するまで起動に時間がかかることがあります。
 
 ## BalloonSelector（macOS移植版）
 

@@ -5838,13 +5838,21 @@ private struct UtataneRootView: View {
     }
 
     private func pluginMenuItems(for plugin: InstalledPlugin) -> [SurfaceContextMenuItem] {
+        let needsApproval = needsPluginApproval(plugin)
         var items: [SurfaceContextMenuItem] = [
             .action(
-                title: String(localized: "実行"),
-                isEnabled: isNativePlugin(plugin),
+                title: needsApproval ? String(localized: "Windows版を許可して使う") : String(localized: "実行"),
+                isEnabled: canActivate(plugin),
                 handler: { activate(plugin) }
             )
         ]
+        if !needsApproval, !ContentRoot.isWindowsPluginApproved(plugin),
+           ContentRoot.windowsPluginCandidate(for: plugin) != nil
+        {
+            items.append(.action(title: String(localized: "Windows版を許可して使う"), handler: {
+                activate(plugin, requestWindows: true)
+            }))
+        }
         if let readmeURL = plugin.readmeURL {
             items.append(.action(title: "README", handler: { NSWorkspace.shared.open(readmeURL) }))
         }
@@ -5888,12 +5896,13 @@ private struct UtataneRootView: View {
         )
     }
 
-    private func isNativePlugin(_ plugin: InstalledPlugin) -> Bool {
+    private func canActivate(_ plugin: InstalledPlugin) -> Bool {
         switch plugin.runtime {
         case .nativeSHIORI, .dynamicLibrary:
             true
         case .windowsDLL:
-            ContentRoot.windowsPluginConfiguration(for: plugin) != nil
+            ContentRoot.isWindowsPluginApproved(plugin) || ContentRoot.windowsPluginConfiguration(for: plugin) != nil ||
+                ContentRoot.windowsPluginCandidate(for: plugin) != nil
         case .unavailable:
             false
         }
@@ -5908,12 +5917,7 @@ private struct UtataneRootView: View {
             return grant
         }
         let grant = try candidate()
-        let alert = NSAlert()
-        WindowsDLLApprovalView.configure(alert, grants: [grant])
-        alert.addButton(withTitle: String(localized: "キャンセル")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: String(localized: "Windows版を許可して使う")).keyEquivalent = ""
-        alert.window.defaultButtonCell = nil
-        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        guard WindowsDLLApprovalView.confirm(grant) else { return false }
         guard try candidate() == grant else { throw AppError.unsupportedShiori(grant.path) }
         var approvals = ContentRoot.windowsDLLApprovals
         approvals.allow([grant])
@@ -6524,7 +6528,7 @@ private struct UtataneRootView: View {
             }
             return .action(
                 title: plugin.name,
-                isEnabled: isNativePlugin(plugin),
+                isEnabled: canActivate(plugin),
                 handler: { activate(plugin) }
             )
         }
@@ -6552,7 +6556,40 @@ private struct UtataneRootView: View {
         }
     }
 
-    private func activate(_ plugin: InstalledPlugin) {
+    private func needsPluginApproval(_ plugin: InstalledPlugin) -> Bool {
+        guard case .windowsDLL = plugin.runtime else { return false }
+        return !ContentRoot.isWindowsPluginApproved(plugin) && ContentRoot.windowsPluginConfiguration(for: plugin) == nil
+    }
+
+    private func activate(_ plugin: InstalledPlugin, requestWindows: Bool = false) {
+        if requestWindows || needsPluginApproval(plugin) {
+            guard let grant = ContentRoot.windowsPluginCandidate(for: plugin),
+                  WindowsDLLApprovalView.confirm(grant) else { return }
+            do {
+                let current = try PluginCatalog().load(from: ContentRoot.pluginReadDirectories)
+                guard current.contains(plugin), grant == ContentRoot.windowsPluginCandidate(for: plugin) else {
+                    throw NativeSHIORIPluginError.unsupportedRuntime
+                }
+                var approvals = ContentRoot.windowsDLLApprovals
+                approvals.allow([grant])
+                try UserDefaults.standard.set(approvals.encoded(), forKey: WindowsDLLApprovals.preferenceKey)
+            } catch {
+                showError(error.localizedDescription)
+                return
+            }
+            Task {
+                await reloadPlugins(reportFailureFor: plugin.id)
+                configureContextMenu()
+                guard installedPlugins.contains(plugin), ContentRoot.isWindowsPluginApproved(plugin),
+                      await pluginRuntime.loadedPluginIDs.contains(plugin.id) else { return }
+                runPluginMenu(plugin)
+            }
+            return
+        }
+        runPluginMenu(plugin)
+    }
+
+    private func runPluginMenu(_ plugin: InstalledPlugin) {
         recentContentStore.record(kind: .plugin, identifier: plugin.id, name: plugin.name)
         configureContextMenu()
         Task {
@@ -8223,7 +8260,7 @@ private struct UtataneRootView: View {
         configureContextMenu()
     }
 
-    private func reloadPlugins() async {
+    private func reloadPlugins(reportFailureFor requestedID: String? = nil) async {
         pluginInteractionGeneration = UUID()
         textInputWindowController.closePluginInput()
         textAreaWindowController.closePluginInput()
@@ -8232,7 +8269,17 @@ private struct UtataneRootView: View {
         }
         installedPlugins = (try? PluginCatalog().load(from: ContentRoot.pluginReadDirectories)) ?? []
         let allowsShioriFallback = networkSettings.allowsShioriFallback
-        let failures = await pluginRuntime.reload(installedPlugins) { plugin in
+        let windows = ContentRoot.windowsDLLSettings
+        let stateDirectory = ContentRoot.contentDirectory.appending(path: "State/Plugins")
+        let candidates = installedPlugins.filter { plugin in
+            guard case .windowsDLL = plugin.runtime else { return true }
+            return windows?.isConfiguredPlugin(plugin.moduleURL, directory: plugin.directory) == true ||
+                ContentRoot.windowsPluginConfiguration(for: plugin) != nil
+        }
+        let failures = await pluginRuntime.reload(candidates) { plugin in
+            if let windows, let transport = try WindowsEmulatedPluginTransport(plugin: plugin, settings: windows, stateDirectoryURL: stateDirectory) {
+                return transport
+            }
             let callback = pluginSaoriEventHandler(for: plugin.id)
             switch plugin.runtime {
             case .nativeSHIORI(.kagari):
@@ -8248,7 +8295,7 @@ private struct UtataneRootView: View {
                     .moduleURL(for: kind, masterDirectoryURL: plugin.directory, declaredModuleFilename: plugin.moduleURL.lastPathComponent)
                 else { throw NativeSHIORIPluginError.unsupportedRuntime }
                 return try DynamicLibraryPluginTransport(
-                    plugin: plugin, stateDirectoryURL: ContentRoot.contentDirectory.appending(path: "State/Plugins"),
+                    plugin: plugin, stateDirectoryURL: stateDirectory,
                     moduleURLOverride: module,
                     saoriCaller: nativeSaoriRegistry(for: plugin.directory, onEvent: callback),
                     saoriRootURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -8258,7 +8305,7 @@ private struct UtataneRootView: View {
                 )
             case .dynamicLibrary:
                 return try DynamicLibraryPluginTransport(
-                    plugin: plugin, stateDirectoryURL: ContentRoot.contentDirectory.appending(path: "State/Plugins"),
+                    plugin: plugin, stateDirectoryURL: stateDirectory,
                     saoriCaller: nativeSaoriRegistry(for: plugin.directory, onEvent: callback),
                     saoriRootURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                         .appending(path: "Utatane/NativeSaori"),
@@ -8281,6 +8328,9 @@ private struct UtataneRootView: View {
                 category: "Plugin",
                 details: failure.plugin.directory.path
             )
+            if failure.plugin.id == requestedID {
+                showError(failure.plugin.name + "\n" + failure.message)
+            }
         }
     }
 
@@ -9259,7 +9309,7 @@ private struct UtataneRootView: View {
                 websiteURL: plugin.authorURL,
                 updateURL: plugin.homeURL,
                 removalContainer: removableContentContainer(for: plugin.directory, kind: .plugin),
-                canActivate: isNativePlugin(plugin)
+                canActivate: canActivate(plugin)
             )
         })
 
@@ -10118,6 +10168,7 @@ private struct UtataneRootView: View {
             ))
             scriptPlayer.cancel()
             surfaceWindowController.hideAll()
+            await pluginRuntime.unloadAll()
             applicationDelegate.completeTermination()
         }
     }
@@ -10723,8 +10774,21 @@ enum ContentRoot {
         )
     }
 
+    static func windowsPluginCandidate(for plugin: InstalledPlugin) -> WindowsDLLApproval? {
+        guard bundledWindowsHost != nil, plugin.moduleURL.pathExtension.lowercased() == "dll" else { return nil }
+        return WindowsDLLApproval(dll: plugin.moduleURL, master: plugin.directory, role: .plugin, ghostName: plugin.name)
+    }
+
+    static func isWindowsPluginApproved(_ plugin: InstalledPlugin) -> Bool {
+        windowsDLLSettings?.isConfiguredPlugin(plugin.moduleURL, directory: plugin.directory) == true
+    }
+
     static func windowsPluginConfiguration(for plugin: InstalledPlugin) -> WindowsDLLModuleProcessConfiguration? {
         guard case let .windowsDLL(dllURL) = plugin.runtime else { return nil }
+        // A changed DLL awaiting reapproval must not silently switch to Wine.
+        if windowsDLLApprovals.entries.contains(where: { $0.role == .plugin && $0.path == dllURL.path }) {
+            return nil
+        }
         return windowsDLLConfiguration(for: dllURL)
     }
 

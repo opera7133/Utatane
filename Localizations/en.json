@@ -28,7 +28,7 @@
   "付属のDLLや必要な機能を確認し、利用できる場合はmacOS版またはWineを選んでください。" : "Check the included DLLs and required features. Choose the macOS version or Wine if available.",
   "Windows版を許可して使う" : "Allow and Use Windows Version",
   "Windows版DLLの実行許可" : "Windows DLL Permissions",
-  "対応するDLLはゴーストの起動時に許可できます。取り消しは次回の読み込みから有効です。" : "Allow compatible DLLs when a ghost starts. Revoking permission takes effect on the next load.",
+  "ゴーストの起動時や「プラグイン」メニューで実行を許可できます。取り消しは次回の読み込みから有効です。" : "Allow DLLs when a ghost starts or from the Plugins menu. Revoking permission takes effect on the next load.",
   "許可を取り消す" : "Revoke Permission",
   "Windows DLLです。起動時に対応するDLLの実行を許可するか、macOS用モジュールまたはWineを利用できます。" : "This is a Windows DLL. Allow a compatible DLL at startup, or use a macOS module or Wine.",
   "このMacのCPUに対応する版を選び、栞を再読み込みしてください。" : "Select a build compatible with this Mac’s CPU, then reload SHIORI.",

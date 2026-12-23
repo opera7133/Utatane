@@ -43,13 +43,13 @@
     "runs-with-an-additional-runtime": "추가 런타임으로 실행",
     "experimental-support-connects-to-the-perl-script-bundled-with-the": "고스트에 포함된 Perl 스크립트에 연결하는 실험적 지원이에요. 호환되는 Perl 환경을 별도로 준비해야 해요.",
     "wine-for-some-add-ons": "고스트에 포함된 Windows용 모듈",
-    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "지원되는 SHIORI와 SAORI는 시작할 때 허용하면 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요.",
+    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "지원되는 Windows용 SHIORI, SAORI 및 플러그인은 허용 후 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요.",
     "not-every-ghost-is-at-home-yet": "아직 모든 고스트가 작동하진 않아요.",
     "even-ghosts-using-the-same-engine-can-depend-on-different-feature": "같은 엔진을 사용해도 고스트가 쓰는 기능에 따라 동작이 달라져요. 좋아하는 고스트를 데려오기 전에 지원 범위를 확인해 주세요.",
     "supported": "지원하는 기능",
     "basic-rendering-dialogue-mouse-interaction-nar-installation-and-i": "기본 표시, 대화, 마우스 조작, NAR 설치, 각종 콘텐츠의 개별 및 일괄 네트워크 업데이트.",
     "depends-on-the-ghost": "고스트에 따라 달라요",
-    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "일부 SakuraScript, SERIKO 및 의상 정의는 지원되지 않습니다. 지원되는 Windows용 SHIORI와 SAORI는 허용 후 내장 호스트에서 실행됩니다. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있습니다.",
+    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "일부 SakuraScript, SERIKO 및 의상 정의는 지원되지 않습니다. 지원되는 Windows용 SHIORI, SAORI 및 플러그인은 허용 후 내장 호스트에서 실행됩니다. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있습니다.",
     "not-supported-yet": "아직 지원하지 않아요",
     "windows-specific-fmo-some-sakurascript-and-seriko-features-and-so": "Windows 전용 FMO, 일부 SakuraScript 및 SERIKO 기능, 일부 Windows용 외부 모듈.",
     "ghost-compatibility": "고스트별 호환성",
@@ -73,7 +73,7 @@
     "what-is-ukagaka": "우카가카가 뭔가요?",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "우카가카는 데스크톱에 캐릭터를 두고 대화와 반응을 즐기는 시스템이자 문화예요. 본체 앱을 ‘베이스웨어’, 캐릭터와 대화 데이터를 ‘고스트’, 겉모습을 ‘셸’, 대화 창을 ‘벌룬’이라고 불러요. Utatane는 macOS용 베이스웨어예요.",
     "do-i-need-wine": "Wine이 필요한가요?",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "지원되는 macOS용 모듈에는 Wine이 필요 없어요. 고스트에 포함된 Windows용 SHIORI와 SAORI 중 지원되는 DLL은 시작할 때 허용하면 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요. Rishu에는 별도의 Perl 환경이 필요해요.",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "지원되는 macOS용 모듈에는 Wine이 필요 없어요. 지원되는 Windows용 SHIORI와 SAORI는 고스트를 시작할 때, 플러그인은 플러그인 메뉴에서 허용하면 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요. Rishu에는 별도의 Perl 환경이 필요해요.",
     "can-i-run-sakura-and-unyuu": "사쿠라와 우뉴도 실행되나요?",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia에 포함된 first는 지원 버전의 대화 데이터를 읽는 전용 방식으로 Wine 없이 작동해요. 파일은 포함되어 있지 않으니 정당하게 입수한 파일을 직접 준비해 주세요. 일반적인 Windows DLL 실행 기능은 아니에요.",
     "does-it-support-other-languages": "일본어 외의 언어도 지원하나요?",
@@ -125,7 +125,7 @@
       [
         "05",
         "macOS 호환 방식",
-        "<p>Utatane는 <code>descript.txt</code> 같은 파일에서 대화 엔진(SHIORI)을 판별하고 YAYA, SATORI, KAWARI, MISAKA 등 알려진 엔진을 별도로 설치한 macOS 모듈에 연결해요. 지원하는 SAORI도 서명된 모듈 카탈로그에서 설치할 수 있어요. 지원되는 Windows용 SHIORI와 SAORI는 허용 후 내장 호스트에서 실행돼요. 다른 DLL에는 Wine이 필요할 수 있어요.</p><p>상태 데이터는 배포 파일과 분리해 Application Support에 저장해요. 엔진을 지원하더라도 모든 분기나 Windows 전용 의존성이 작동한다고 보장하지는 않아요. 자세한 내용은 <a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>를 확인하세요.</p>"
+        "<p>Utatane는 <code>descript.txt</code> 같은 파일에서 대화 엔진(SHIORI)을 판별하고 YAYA, SATORI, KAWARI, MISAKA 등 알려진 엔진을 별도로 설치한 macOS 모듈에 연결해요. 지원하는 SAORI도 서명된 모듈 카탈로그에서 설치할 수 있어요. 지원되는 Windows용 SHIORI, SAORI 및 플러그인은 허용 후 내장 호스트에서 실행돼요. 다른 DLL에는 Wine이 필요할 수 있어요.</p><p>상태 데이터는 배포 파일과 분리해 Application Support에 저장해요. 엔진을 지원하더라도 모든 분기나 Windows 전용 의존성이 작동한다고 보장하지는 않아요. 자세한 내용은 <a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>를 확인하세요.</p>"
       ]
     ],
     "trouble": "문제가 생기면 고스트 이름, Utatane 버전, 발생한 일을 GitHub Issues에 알려 주세요. 호환성은 개발 중이며 모든 고스트와 기능의 작동을 보장하지 않아요.",

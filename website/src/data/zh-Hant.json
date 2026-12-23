@@ -43,13 +43,13 @@
     "runs-with-an-additional-runtime": "需要額外執行環境",
     "experimental-support-connects-to-the-perl-script-bundled-with-the": "實驗性支援會連接人格附帶的 Perl 指令碼，需要另外準備相容的 Perl 環境。",
     "wine-for-some-add-ons": "人格隨附的 Windows 模組",
-    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "啟動時授權後，內建主機可執行受支援的 SHIORI 和 SAORI。其他 DLL 或執行檔可能需要 Wine。",
+    "wine-may-still-be-needed-when-a-ghost-depends-on-separate-windows": "經授權後，內建主機可執行受支援的 Windows 版 SHIORI、SAORI 和外掛。其他 DLL 或執行檔可能需要 Wine。",
     "not-every-ghost-is-at-home-yet": "還不能保證每個人格都能執行。",
     "even-ghosts-using-the-same-engine-can-depend-on-different-feature": "即使使用同一種引擎，執行情況也取決於人格所用的功能。帶來喜歡的人格之前，請先確認相容範圍。",
     "supported": "已支援",
     "basic-rendering-dialogue-mouse-interaction-nar-installation-and-i": "基本顯示、對話、滑鼠互動、NAR 安裝，以及各類內容的個別或批次網路更新。",
     "depends-on-the-ghost": "取決於人格",
-    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "部分 SakuraScript、SERIKO 和換裝定義尚未支援。受支援的 Windows 版 SHIORI 和 SAORI 經授權後可在內建主機中執行。其他 DLL 或執行檔可能需要 Wine。",
+    "some-sakurascript-seriko-and-outfit-definitions-are-unsupported-w": "部分 SakuraScript、SERIKO 和換裝定義尚未支援。受支援的 Windows 版 SHIORI、SAORI 和外掛經授權後可在內建主機中執行。其他 DLL 或執行檔可能需要 Wine。",
     "not-supported-yet": "尚未支援",
     "windows-specific-fmo-some-sakurascript-and-seriko-features-and-so": "Windows 專屬的 FMO、部分 SakuraScript 和 SERIKO 功能，以及部分 Windows 外部模組。",
     "ghost-compatibility": "各人格的相容情況",
@@ -73,7 +73,7 @@
     "what-is-ukagaka": "伺か是什麼？",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "伺か是一種讓角色常駐桌面，並欣賞其對話與反應的系統與文化。本體應用程式稱為「baseware」，角色與對話資料稱為「ghost」，外觀稱為「shell」，對話視窗稱為「balloon」。Utatane 是面向 macOS 的 baseware。",
     "do-i-need-wine": "需要 Wine 嗎？",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "受支援的 macOS 模組無需 Wine。對於人格隨附的 Windows 版 SHIORI 和 SAORI，啟動時授權後，內建主機也能執行受支援的 DLL。其他 DLL 或執行檔可能需要 Wine。里珠還需要另行安裝 Perl。",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "受支援的 macOS 模組無需 Wine。對於受支援的 Windows 版 DLL，可在角色啟動時授權執行 SHIORI 和 SAORI，在「外掛」選單中授權執行外掛。內建主機即可執行這些 DLL。其他 DLL 或執行檔可能需要 Wine。里珠還需要另行安裝 Perl。",
     "can-i-run-sakura-and-unyuu": "可以執行さくら和うにゅう嗎？",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia 附帶的 first 透過專用機制讀取支援版本的對話資料，無需 Wine。Utatane 不附帶這些檔案，請自行透過正規管道取得。這不是通用的 Windows DLL 執行功能。",
     "does-it-support-other-languages": "支援日語以外的語言嗎？",
@@ -125,7 +125,7 @@
       [
         "05",
         "如何在 macOS 上實作相容",
-        "<p>Utatane 從 <code>descript.txt</code> 等檔案識別對話引擎（SHIORI），再將 YAYA、里々、華和梨、MISAKA 等已知引擎連接到另外安裝的 macOS 模組。支援的 SAORI 也可從簽章模組目錄安裝。受支援的 Windows 版 SHIORI 和 SAORI 經授權後可由內建主機執行。其他 DLL 可能需要 Wine。</p><p>狀態資料與發布檔案分離，儲存在 Application Support。即使引擎受支援，也不保證所有分支或 Windows 專用相依項目都能運作。技術細節請看 <a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>。</p>"
+        "<p>Utatane 從 <code>descript.txt</code> 等檔案識別對話引擎（SHIORI），再將 YAYA、里々、華和梨、MISAKA 等已知引擎連接到另外安裝的 macOS 模組。支援的 SAORI 也可從簽章模組目錄安裝。受支援的 Windows 版 SHIORI、SAORI 和外掛經授權後可由內建主機執行。其他 DLL 可能需要 Wine。</p><p>狀態資料與發布檔案分離，儲存在 Application Support。即使引擎受支援，也不保證所有分支或 Windows 專用相依項目都能運作。技術細節請看 <a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Native-SHIORI.md\">Native SHIORI / SAORI</a>。</p>"
       ]
     ],
     "trouble": "如果遇到問題，請在 GitHub Issues 提供人格名稱、Utatane 版本與問題描述。相容性仍在開發中，並不保證所有人格和功能都能執行。",

@@ -31,7 +31,7 @@ macOS 14以降が必要です。
 
 配布されているNARをUtataneへドラッグ＆ドロップしてください。展開済みのSSPフォルダからゴーストやバルーンを取り込むこともできます。詳しくは[コンテンツの管理](Docs/Guide/Content.md)へ。
 
-ゴーストが使うSHIORIや外部モジュールによって、動く範囲は変わります。対応するWindows版SHIORI・SAORIは、起動時に許可すると同梱ホストで使えます。必要なDLLや実行ファイルによっては、macOS用モジュールやWineの設定が必要です。自分のゴーストが動くかどうかは[互換性の確認](Docs/Support/Compatibility.md)で、モジュールの入れ方は[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)で確認できます。
+ゴーストが使うSHIORIや外部モジュールによって、動く範囲は変わります。対応するWindows版SHIORI・SAORIはゴーストの起動時に、Windows版プラグインは「プラグイン」メニューから許可すると、同梱ホストで使えます。必要なDLLや実行ファイルによっては、macOS用モジュールやWineの設定が必要です。自分のゴーストが動くかどうかは[互換性の確認](Docs/Support/Compatibility.md)で、モジュールの入れ方は[SHIORI・SAORIの利用](Docs/Support/Native-SHIORI.md)で確認できます。
 
 ## 関連リンク
 

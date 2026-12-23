@@ -5,6 +5,7 @@ import UtataneCore
 public struct WindowsEmulatedDLLSettings: Sendable {
     private let helper: URL
     private let saori: [String: String]
+    private let plugins: [String: String]
     private let shiori: [String: String]
     private let previous: [String: String]
     private let usesSavedApprovals: Bool
@@ -20,6 +21,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
             Dictionary(approvals.entries.filter { $0.role == role }.map { ($0.path, $0.digest) }, uniquingKeysWith: { _, latest in latest })
         }
         shiori = grants(.shiori)
+        plugins = grants(.plugin)
         saori = grants(.saori)
         guard helperAvailable else { return nil }
     }
@@ -31,7 +33,8 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         previous = [:]
         saori = Self.manifest(environment["UTATANE_WINDOWS_SAORI_APPROVALS"]) ?? [:]
         shiori = Self.manifest(environment["UTATANE_WINDOWS_SHIORI_APPROVALS"]) ?? [:]
-        if saori.isEmpty, shiori.isEmpty {
+        plugins = Self.manifest(environment["UTATANE_WINDOWS_PLUGIN_APPROVALS"]) ?? [:]
+        if saori.isEmpty, shiori.isEmpty, plugins.isEmpty {
             return nil
         }
     }
@@ -56,7 +59,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
     }
 
     public func openSaori(_ dll: URL) throws -> WindowsEmulatedSaori {
-        try WindowsEmulatedSaori(transport: open(dll, approvals: saori))
+        try WindowsEmulatedSaori(transport: open(dll, role: .saori))
     }
 
     private var helperAvailable: Bool {
@@ -68,41 +71,60 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         digest.utf8.count == 64 && digest.utf8.allSatisfy { (48 ... 57).contains($0) || (97 ... 102).contains($0) }
     }
 
-    private func selectedShiori(_ dll: URL, masterDirectory: URL) -> URL? {
+    private func selected(_ dll: URL, in directory: URL, approvals: [String: String]) -> URL? {
         let canonical = dll.resolvingSymlinksInPath()
         guard canonical.pathExtension.lowercased() == "dll",
-              canonical.path.hasPrefix(masterDirectory.resolvingSymlinksInPath().path + "/"),
-              let digest = shiori[canonical.path],
+              canonical.path.hasPrefix(directory.resolvingSymlinksInPath().path + "/"),
+              let digest = approvals[canonical.path],
               !usesSavedApprovals || WindowsDLLApproval.matches(canonical, digest: digest) else { return nil }
         return canonical
     }
 
     /// For the module picker only. The child still hashes the bytes it actually loads.
     public func isConfiguredShiori(_ dll: URL, masterDirectory: URL) -> Bool {
-        guard let canonical = selectedShiori(dll, masterDirectory: masterDirectory),
-              let digest = shiori[canonical.path], Self.validDigest(digest), helperAvailable else { return false }
+        isConfigured(dll, in: masterDirectory, approvals: shiori)
+    }
+
+    private func isConfigured(_ dll: URL, in directory: URL, approvals: [String: String]) -> Bool {
+        guard let canonical = selected(dll, in: directory, approvals: approvals),
+              let digest = approvals[canonical.path], Self.validDigest(digest), helperAvailable else { return false }
         return (try? canonical.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
     }
 
     public func openApprovedShiori(_ dll: URL, masterDirectory: URL, charset: String, stateDirectory: URL? = nil) throws -> WindowsEmulatedShiori? {
-        guard let canonical = selectedShiori(dll, masterDirectory: masterDirectory) else { return nil }
+        guard let canonical = selected(dll, in: masterDirectory, approvals: shiori) else { return nil }
         guard LegacyTextDecoder.encoding(named: charset) != nil else {
             throw WindowsShioriProcessError.requestEncodingFailed
         }
-        return try WindowsEmulatedShiori(transport: open(canonical, approvals: shiori, stateDirectory: stateDirectory, includeContent: true), charset: charset)
+        return try WindowsEmulatedShiori(transport: open(canonical, role: .shiori, stateDirectory: stateDirectory), charset: charset)
     }
 
-    private func open(_ dll: URL, approvals: [String: String], stateDirectory: URL? = nil, includeContent: Bool = false) throws -> WindowsEmulatedDLLTransport {
+    public func isConfiguredPlugin(_ dll: URL, directory: URL) -> Bool {
+        isConfigured(dll, in: directory, approvals: plugins)
+    }
+
+    package func openApprovedPlugin(_ dll: URL, directory: URL, stateDirectory: URL) throws -> WindowsEmulatedDLLTransport? {
+        guard let canonical = selected(dll, in: directory, approvals: plugins) else { return nil }
+        return try open(canonical, role: .plugin, stateDirectory: stateDirectory)
+    }
+
+    private func open(_ dll: URL, role: WindowsDLLApproval.Role, stateDirectory: URL? = nil) throws -> WindowsEmulatedDLLTransport {
+        let approvals = switch role {
+        case .shiori: shiori
+        case .saori: saori
+        case .plugin: plugins
+        }
+        let includeContent = role != .saori
         let canonical = dll.resolvingSymlinksInPath()
         guard let digest = approvals[canonical.path], Self.validDigest(digest)
         else { throw WindowsEmulatedDLLError.helper("Missing or invalid DLL SHA-256 approval") }
         guard helperAvailable
         else { throw WindowsEmulatedDLLError.helper("Configured native Windows DLL helper is unavailable") }
         let state = stateDirectory.map {
-            WindowsShioriState(directory: $0, dll: canonical, digest: digest, previous: previous[canonical.path], bundled: usesSavedApprovals)
+            WindowsShioriState(directory: $0, dll: canonical, digest: digest, previous: role == .shiori ? previous[canonical.path] : nil, bundled: usesSavedApprovals, role: role)
         }
         var grants: [String: String] = [:]
-        if includeContent {
+        if role == .shiori {
             let root = canonical.deletingLastPathComponent().path + "/"
             for (path, hash) in saori where path != canonical.path && path.hasPrefix(root) && Self.validDigest(hash) {
                 let relative = String(path.dropFirst(root.count))
@@ -112,7 +134,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
             }
         }
         guard grants.count <= 8 else { throw WindowsEmulatedDLLError.helper("SAORI approval limit exceeded") }
-        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, state: state, includeContent: includeContent, grants: grants, diagnostics: usesSavedApprovals && includeContent)
+        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, state: state, includeContent: includeContent, grants: grants, diagnostics: usesSavedApprovals && role == .shiori)
     }
 }
 
@@ -142,17 +164,7 @@ public final class WindowsEmulatedShiori: Sendable {
     }
 
     public func request(_ message: String) throws -> String {
-        guard let request = LegacyTextDecoder.encode(message, charset: charset) else {
-            throw WindowsShioriProcessError.requestEncodingFailed
-        }
-        let data = try transport.request(request)
-        let encoding = WindowsEmulatedDLLTransport.advertisedCharset(in: data) ?? charset
-        guard let response = LegacyTextDecoder.decode(data, strictlyUsing: encoding),
-              response.prefix(7).uppercased() == "SHIORI/"
-        else {
-            throw WindowsShioriProcessError.responseDecodingFailed
-        }
-        return response
+        try transport.requestText(message, charset: charset, prefix: "SHIORI/")
     }
 
     public var isStopped: Bool {
@@ -172,8 +184,8 @@ public final class WindowsEmulatedShiori: Sendable {
     }
 }
 
-/// A helper process owns one guest image and exchanges raw SHIORI or SAORI frames.
-final class WindowsEmulatedDLLTransport: @unchecked Sendable {
+/// A helper process owns one guest image and exchanges raw SHIORI, SAORI or PLUGIN frames.
+package final class WindowsEmulatedDLLTransport: @unchecked Sendable {
     static let maximumFrame = 1 << 20
     private let lock = NSLock()
     private let process = Process()
@@ -251,7 +263,25 @@ final class WindowsEmulatedDLLTransport: @unchecked Sendable {
 
     deinit { close(force: false) }
 
-    func finish() throws {
+    package func requestText(_ message: String, charset: String, prefix: String) throws -> String {
+        guard let request = LegacyTextDecoder.encode(message, charset: charset) else {
+            throw WindowsShioriProcessError.requestEncodingFailed
+        }
+        let data = try self.request(request)
+        let encoding = WindowsEmulatedDLLTransport.advertisedCharset(in: data) ?? charset
+        guard let response = LegacyTextDecoder.decode(data, strictlyUsing: encoding),
+              response.prefix(prefix.count).uppercased() == prefix
+        else {
+            throw WindowsShioriProcessError.responseDecodingFailed
+        }
+        return response
+    }
+
+    package func discard() {
+        lock.withLock { close(force: true) }
+    }
+
+    package func finish() throws {
         try lock.withLock {
             if let interrupted {
                 self.interrupted = nil
