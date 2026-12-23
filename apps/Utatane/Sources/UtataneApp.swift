@@ -10212,7 +10212,7 @@ func startupInformationEvents(
     let surfaceList = shellDefinition.surfaces.keys.sorted().map(String.init).joined(separator: ",")
     let physicalMemoryKB = process.physicalMemory / 1024
     let timeZone = TimeZone.current
-    let languageName = locale.localizedString(forLanguageCode: languageCode) ?? languageCode
+    let languageName = PluginLanguage.header(for: languageCode)
     let ghosts = (installedGhosts ?? [ghost]).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     let balloons = (installedBalloons ?? [balloon]).sorted {
         $0.name.localizedStandardCompare($1.name) == .orderedAscending

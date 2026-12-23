@@ -102,15 +102,7 @@ struct WindowsEmulatedShioriTests {
         #expect(throws: (any Error).self) { try shiori.openApprovedShiori(dll, masterDirectory: temp, charset: "UTF-8") }
     }
 
-    @Test func `bundled host permission follows role path and bytes and can be revoked`() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let master = root.appending(path: "ghost/master")
-        try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let dll = master.appending(path: "unknown.dll")
-        func candidate(_ role: WindowsDLLApproval.Role) -> WindowsDLLApproval? {
-            WindowsDLLApproval(dll: dll, master: master, role: role, ghostName: "Test")
-        }
+    private func requestImage() -> Data {
         var data = Data(count: 1024)
         func put(_ offset: Int, _ value: UInt32) {
             withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(offset ..< offset + 4, with: $0) }
@@ -130,6 +122,98 @@ struct WindowsEmulatedShioriTests {
         put(536, 1)
         put(544, 4160)
         put(576, 4176)
+        data.replaceSubrange(592 ..< 600, with: "request\0".utf8)
+        return data
+    }
+
+    @Test func `Lua requires a paired approval for the same role and bytes`() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "master")
+        try fm.createDirectory(at: master, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let dll = master.appending(path: "module.dll")
+        let runtime = master.appending(path: "lua54.dll")
+        let outside = root.appending(path: "outside.dll")
+        func candidate() -> WindowsDLLApproval? {
+            WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: "Test")
+        }
+        var image = requestImage()
+        func put(_ offset: Int, _ value: UInt32) {
+            withUnsafeBytes(of: value.littleEndian) { image.replaceSubrange(offset ..< offset + 4, with: $0) }
+        }
+        try image.write(to: dll)
+        let ordinary = try #require(candidate())
+        #expect(!ordinary.includesLua54)
+        put(256, 4224)
+        put(260, 40)
+        put(652, 4288)
+        put(656, 4320)
+        image.replaceSubrange(704 ..< 714, with: "LUA54.DLL\0".utf8)
+        try image.write(to: dll)
+        #expect(candidate() == nil)
+        try image.write(to: outside)
+        try fm.createSymbolicLink(at: runtime, withDestinationURL: outside)
+        #expect(candidate() == nil)
+        try fm.removeItem(at: runtime)
+        try fm.linkItem(at: outside, to: runtime)
+        #expect(candidate() == nil)
+        try fm.removeItem(at: runtime)
+        try image.write(to: runtime)
+        let grant = try #require(candidate())
+        #expect(grant.includesLua54)
+        var saved = WindowsDLLApprovals(data: Data())
+        saved.allow([grant])
+        let helper = URL(filePath: "/usr/bin/true")
+        func settings(_ data: Data) throws -> WindowsEmulatedDLLSettings {
+            try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: WindowsDLLApprovals(data: data)))
+        }
+        let config = try settings(saved.encoded())
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(!config.isConfiguredPlugin(dll, directory: master))
+        var legacy = try #require(try JSONSerialization.jsonObject(with: saved.encoded()) as? [[String: String]])
+        legacy[0]["luaDigest"] = nil
+        let old = try settings(JSONSerialization.data(withJSONObject: legacy))
+        #expect(!old.isConfiguredShiori(dll, masterDirectory: master))
+        let folder = master.appending(path: "lib/sub")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let extensionURL = folder.appending(path: "extra.dll")
+        var module = image
+        module.replaceSubrange(592 ..< 606, with: "luaopen_extra\0".utf8)
+        try module.write(to: extensionURL)
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+        let extended = try #require(candidate())
+        #expect(extended.luaExtensionNames == ["lib/sub/extra.dll"])
+        var paired = saved
+        paired.allow([extended])
+        let extensions = try settings(paired.encoded())
+        #expect(extensions.isConfiguredShiori(dll, masterDirectory: master))
+        try (module + Data([0])).write(to: extensionURL)
+        #expect(!extensions.isConfiguredShiori(dll, masterDirectory: master))
+        try fm.removeItem(at: extensionURL)
+        try fm.createSymbolicLink(at: extensionURL, withDestinationURL: outside)
+        #expect(!extensions.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
+        try (image + Data([0])).write(to: runtime)
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8") == nil)
+        try saved.allow([#require(candidate())])
+        #expect(try settings(saved.encoded()).isConfiguredShiori(dll, masterDirectory: master))
+        try fm.removeItem(at: runtime)
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+    }
+
+    @Test func `bundled host permission follows role path and bytes and can be revoked`() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "ghost/master")
+        try FileManager.default.createDirectory(at: master, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dll = master.appending(path: "unknown.dll")
+        func candidate(_ role: WindowsDLLApproval.Role) -> WindowsDLLApproval? {
+            WindowsDLLApproval(dll: dll, master: master, role: role, ghostName: "Test")
+        }
+        var data = requestImage()
+        data.resetBytes(in: 592 ..< 600)
         try data.write(to: dll)
         #expect(candidate(.shiori) == nil)
         data.replaceSubrange(592 ..< 600, with: "request\0".utf8)
@@ -180,10 +264,101 @@ struct WindowsEmulatedShioriTests {
         #expect(!remaining.isConfiguredShiori(dll, masterDirectory: master))
         #expect(remaining.approvesSaori(dll))
         #expect(!remaining.isConfiguredPlugin(dll, directory: master))
-        put(376, 0x585055)
+        data.replaceSubrange(376 ..< 379, with: "UPX".utf8)
         try data.write(to: dll)
         #expect(candidate(.shiori) == nil)
         #expect(!remaining.approvesSaori(dll))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_KAGARI_DLL"] != nil))
+    func `Windows Kagari loads a Lua module and restores virtual state`() throws {
+        let source = try URL(filePath: #require(environment["UTATANE_EMULATED_KAGARI_DLL"]))
+        let helper = try URL(filePath: #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"]))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "master")
+        let state = root.appending(path: "state")
+        let fm = FileManager.default
+        try fm.createDirectory(at: master.appending(path: "lib"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let dll = master.appending(path: "renamed.dll")
+        let lua = master.appending(path: "lua54.dll")
+        try fm.copyItem(at: source, to: dll)
+        try fm.copyItem(at: source.deletingLastPathComponent().appending(path: "lua54.dll"), to: lua)
+        try "return '会話'".write(to: master.appending(path: "lib/helper.lua"), atomically: true, encoding: .utf8)
+        let script = #"""
+        local helper = require("helper")
+        local count, root = 0
+        return {
+          load = function(path)
+            root = path
+            assert(not io.open(path .. "lua54.dll", "rb"))
+            local f = io.open(path .. "count.txt", "r")
+            if f then count = tonumber(f:read("*a")); f:close() end
+            return true
+          end,
+          request = function(req)
+            assert(not pcall(error, "caught"))
+            count = count + 1
+            return "SHIORI/3.0 200 OK\r\nCharset: UTF-8\r\nValue: " .. helper .. count .. "\r\n\r\n"
+          end,
+          unload = function()
+            local f = assert(io.open(root .. "count.txt", "w"))
+            f:write(tostring(count)); f:close()
+            return true
+          end
+        }
+        """#
+        try script.write(to: master.appending(path: "index.lua"), atomically: true, encoding: .utf8)
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: "Lua"))
+        #expect(grant.includesLua54)
+        var saved = WindowsDLLApprovals(data: Data())
+        saved.allow([grant])
+        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: WindowsDLLApprovals(data: saved.encoded())))
+        for pass in 0 ... 1 {
+            let session = try #require(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
+            for (index, event) in events.enumerated() {
+                let request = GhostEventShioriAdapter().request(for: event)
+                let response = try ShioriMessageParser.parseResponse(session.request(request.serialized()))
+                #expect(response.value == "会話\(pass * events.count + index + 1)")
+            }
+            try session.close()
+            #expect(!fm.fileExists(atPath: master.appending(path: "count.txt").path))
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["UTATANE_EMULATED_KAGARI_MASTER"] != nil))
+    func `Windows Lua extensions load in a real dictionary and reopen`() throws {
+        let source = try URL(filePath: #require(environment["UTATANE_EMULATED_KAGARI_MASTER"]))
+        let helper = try URL(filePath: #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"]))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "master")
+        let state = root.appending(path: "state")
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.copyItem(at: source, to: master)
+        let dll = master.appending(path: "kagari.dll")
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: "Lua"))
+        try #require(!grant.luaExtensionNames.isEmpty)
+        var saved = WindowsDLLApprovals(data: Data())
+        saved.allow([grant])
+        let settings = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: WindowsDLLApprovals(data: saved.encoded())))
+        let file = WindowsShioriState(directory: state, dll: dll.resolvingSymlinksInPath(), digest: grant.digest, previous: nil, bundled: true).file
+        for _ in 0 ..< 2 {
+            let session = try #require(try settings.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
+            let language = GhostEventShioriAdapter().request(for: .shiori(id: "OnLanguageChange", references: [0: "Japanese"]))
+            _ = try session.request(ShioriRequest(method: "NOTIFY", version: "SHIORI/3.0", headers: language.headers).serialized())
+            for event: GhostEvent in [.boot, .mouse(.init(kind: .doubleClick, scope: 0, region: "", x: 0, y: 0)), .close] {
+                let request = GhostEventShioriAdapter().request(for: event)
+                let response = try ShioriMessageParser.parseResponse(session.request(request.serialized()))
+                #expect(response.statusCode == 200)
+                #expect(response.value?.isEmpty == false)
+                #expect(response.headers["ErrorDescription"] == nil)
+            }
+            try session.close()
+            let records = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: file))
+            #expect(records["kagari_save.lua"]?.isEmpty == false)
+        }
     }
 
     @Test(arguments: ["YAYA5", "YAYA6", "SATORI", "KAWARI"].filter {

@@ -15,11 +15,11 @@ enum WinAPI: String, CaseIterable {
     case MoveFileExW, CopyFileW, CopyFileA
 
     case FileTimeToLocalFileTime, LocalFileTimeToFileTime
-    case CreateEventA
+    case InitializeConditionVariable, CreateEventA, CreateEventW, WaitForSingleObjectEx, SwitchToThread
     case SetEvent, ResetEvent
     case WaitForSingleObject, IsDBCSLeadByteEx
     case DuplicateHandle
-    case GetThreadPriority, OutputDebugStringA
+    case SetThreadPriority, Sleep, SleepConditionVariableCS, WakeConditionVariable, RaiseException, GetThreadPriority, OutputDebugStringA
     case AreFileApisANSI
     case InitializeSRWLock, AcquireSRWLockExclusive, TryAcquireSRWLockExclusive, ReleaseSRWLockExclusive, WakeAllConditionVariable
     case GetConsoleOutputCP, GetCurrentThread, GetProcessHeap, IsDebuggerPresent, GetCommandLineW, GetCommandLineA,
@@ -28,7 +28,7 @@ enum WinAPI: String, CaseIterable {
          GetEnvironmentStrings, GetEnvironmentStringsW, GetCurrentProcessId, IsThreadAFiber, GetOEMCP
     case SetThreadLocale, DeleteFileA, GlobalMemoryStatus, GetSystemInfo, QueryPerformanceFrequency, SetEndOfFile, GetTimeZoneInformation, GetFileAttributesA, GetFileAttributesW, FindClose, CloseHandle,
          FlushFileBuffers, RtlNtStatusToDosError, GetSystemTimeAsFileTime, GetLocalTime,
-         QueryPerformanceCounter, IsProcessorFeaturePresent, EncodePointer, InitializeSListHead, InterlockedFlushSList,
+         QueryPerformanceCounter, IsProcessorFeaturePresent, EncodePointer, DisableThreadLibraryCalls, InitializeSListHead, InterlockedFlushSList,
          FlsAlloc, GetModuleHandleW, FreeLibrary, GlobalFree, GlobalLock, HeapDestroy, GetModuleHandleA, GetStartupInfoA,
          GetVersionExA, SetUnhandledExceptionFilter, IsValidCodePage, SetLastError, TlsFree, TlsGetValue,
          InitializeCriticalSection, EnterCriticalSection, InterlockedIncrement, InterlockedDecrement, GetStdHandle,
@@ -36,7 +36,7 @@ enum WinAPI: String, CaseIterable {
          LeaveCriticalSection, DeleteCriticalSection, FreeEnvironmentStringsW, FlsGetValue, FlsFree, GetStartupInfoW,
          WakeByAddressSingle, WakeByAddressAll
     case InitializeCriticalSectionAndSpinCount, CreateDirectoryA, CreateDirectoryW, GetFileSizeEx, FileTimeToSystemTime, SystemTimeToFileTime,
-         FindFirstFileA, FindNextFileA, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW, GetConsoleMode, GetFileInformationByHandle, GetFileSize,
+         FindFirstFileA, FindNextFileA, FindFirstFileW, FindNextFileW, GetCurrentDirectoryA, GetCurrentDirectoryW, GetConsoleMode, GetFileInformationByHandle, GetFileSize,
          ProcessPrng, GlobalAlloc,
          GetProcAddress, GetCPInfo, IsValidLocale, TlsSetValue, InterlockedExchange, FindWindowA, SystemFunction036,
          FlsSetValue, EnumSystemLocalesA
@@ -48,7 +48,7 @@ enum WinAPI: String, CaseIterable {
          GetLocaleInfoA, GetLocaleInfoW, GetStringTypeW
     case WriteFile, ReadFile, GetStringTypeA
     case FindFirstFileExW, CopyFileExW, LCMapStringW, LCMapStringA, MultiByteToWideChar
-    case FormatMessageW, CreateFileA, CreateFileW
+    case FormatMessageA, FormatMessageW, CreateFileA, CreateFileW
     case WideCharToMultiByte
     case NtWriteFile, NtReadFile
 
@@ -73,11 +73,16 @@ enum WinAPI: String, CaseIterable {
         case .DeleteFileW: 1
         case .MoveFileExW, .CopyFileW, .CopyFileA: 3
         case .FileTimeToLocalFileTime, .LocalFileTimeToFileTime: 2
-        case .CreateEventA: 4
-        case .SetEvent, .ResetEvent: 1
+        case .CreateEventA, .CreateEventW: 4
+        case .WaitForSingleObjectEx: 3
+        case .SwitchToThread: 0
+        case .InitializeConditionVariable, .SetEvent, .ResetEvent: 1
         case .WaitForSingleObject, .IsDBCSLeadByteEx: 2
         case .DuplicateHandle: 7
-        case .GetThreadPriority, .OutputDebugStringA: 1
+        case .SetThreadPriority: 2
+        case .SleepConditionVariableCS: 3
+        case .RaiseException: 4
+        case .Sleep, .WakeConditionVariable, .GetThreadPriority, .OutputDebugStringA: 1
         case .AreFileApisANSI: 0
         case .InitializeSRWLock, .AcquireSRWLockExclusive, .TryAcquireSRWLockExclusive, .ReleaseSRWLockExclusive, .WakeAllConditionVariable: 1
         case .GetConsoleOutputCP, .GetCurrentThread, .GetProcessHeap, .IsDebuggerPresent, .GetCommandLineW,
@@ -87,7 +92,7 @@ enum WinAPI: String, CaseIterable {
              .TlsAlloc, .GetEnvironmentStrings, .GetEnvironmentStringsW, .GetCurrentProcessId, .IsThreadAFiber, .GetOEMCP: 0
         case .SetThreadLocale, .DeleteFileA, .GlobalMemoryStatus, .GetSystemInfo, .QueryPerformanceFrequency, .SetEndOfFile, .GetTimeZoneInformation, .GetFileAttributesA, .GetFileAttributesW, .FindClose,
              .CloseHandle, .FlushFileBuffers, .RtlNtStatusToDosError, .GetSystemTimeAsFileTime, .GetLocalTime,
-             .QueryPerformanceCounter, .IsProcessorFeaturePresent, .EncodePointer, .InitializeSListHead,
+             .QueryPerformanceCounter, .IsProcessorFeaturePresent, .EncodePointer, .DisableThreadLibraryCalls, .InitializeSListHead,
              .InterlockedFlushSList, .FlsAlloc, .GetModuleHandleW, .FreeLibrary, .GlobalFree, .GlobalLock, .HeapDestroy,
              .GetModuleHandleA, .GetStartupInfoA, .GetVersionExA, .SetUnhandledExceptionFilter, .IsValidCodePage,
              .SetLastError, .TlsFree, .TlsGetValue, .InitializeCriticalSection, .EnterCriticalSection,
@@ -96,7 +101,7 @@ enum WinAPI: String, CaseIterable {
              .GetSystemTimePreciseAsFileTime, .DecodePointer, .LoadLibraryW, .LoadLibraryA, .LeaveCriticalSection, .DeleteCriticalSection,
              .FreeEnvironmentStringsW, .FlsGetValue, .FlsFree, .GetStartupInfoW, .WakeByAddressSingle, .WakeByAddressAll: 1
         case .InitializeCriticalSectionAndSpinCount, .CreateDirectoryA, .CreateDirectoryW, .GetFileSizeEx, .FileTimeToSystemTime,
-             .SystemTimeToFileTime, .FindFirstFileA, .FindNextFileA, .FindFirstFileW, .FindNextFileW, .GetCurrentDirectoryW, .GetConsoleMode,
+             .SystemTimeToFileTime, .FindFirstFileA, .FindNextFileA, .FindFirstFileW, .FindNextFileW, .GetCurrentDirectoryA, .GetCurrentDirectoryW, .GetConsoleMode,
              .GetFileInformationByHandle, .GetFileSize, .ProcessPrng, .GlobalAlloc,
              .GetProcAddress, .GetCPInfo, .IsValidLocale, .TlsSetValue, .InterlockedExchange, .FindWindowA,
              .SystemFunction036, .FlsSetValue, .EnumSystemLocalesA: 2
@@ -109,7 +114,7 @@ enum WinAPI: String, CaseIterable {
              .GetLocaleInfoA, .GetLocaleInfoW, .GetStringTypeW: 4
         case .WriteFile, .ReadFile, .GetStringTypeA: 5
         case .FindFirstFileExW, .CopyFileExW, .LCMapStringW, .LCMapStringA, .MultiByteToWideChar: 6
-        case .FormatMessageW, .CreateFileA, .CreateFileW: 7
+        case .FormatMessageA, .FormatMessageW, .CreateFileA, .CreateFileW: 7
         case .WideCharToMultiByte: 8
         case .NtWriteFile, .NtReadFile: 9
         }

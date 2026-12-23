@@ -15,9 +15,10 @@ struct WindowsDLLApprovalView: View {
     }
 
     static func configure(_ alert: NSAlert, grants: [WindowsDLLApproval]) {
-        alert.messageText = grants.count == 1
+        let count = grants.reduce(0) { $0 + 1 + ($1.includesLua54 ? 1 : 0) + $1.luaExtensionNames.count }
+        alert.messageText = count == 1
             ? String(localized: "Windows版DLLを実行しますか？")
-            : String(localized: "\(grants.count)件のWindows版DLLを実行しますか？")
+            : String(localized: "\(count)件のWindows版DLLを実行しますか？")
         alert.informativeText = String(localized: "配布元と内容を信頼できる場合だけ許可してください。")
         let view = NSHostingView(rootView: WindowsDLLApprovalView(grants: grants))
         view.setFrameSize(view.fittingSize)
@@ -31,7 +32,7 @@ struct WindowsDLLApprovalView: View {
                 files
                 ScrollView { files }
             }
-            .frame(maxHeight: 112)
+            .frame(maxHeight: grants.contains { !$0.luaExtensionNames.isEmpty } ? 200 : 112)
             .padding(10)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
@@ -55,6 +56,12 @@ struct WindowsDLLApprovalView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: grant.ghostName).fontWeight(.semibold)
                     Text(verbatim: "\(grant.role.rawValue) · \(relative)").textSelection(.enabled)
+                    if grant.includesLua54 {
+                        Text(verbatim: "Lua · lua54.dll").textSelection(.enabled)
+                        ForEach(grant.luaExtensionNames, id: \.self) { name in
+                            Text(verbatim: "Lua · " + name).textSelection(.enabled)
+                        }
+                    }
                 }
             }
         }

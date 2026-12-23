@@ -33,7 +33,7 @@ void *request(void *request_message, int32_t *message_length);
 
 - `loadu`ではUTF-8、`load`ではプラグインの`charset`を前提にします。UtataneはmacOSモジュールとのやり取りをUTF-8で行うため`loadu`を推奨します。
 - 入力バッファの所有権は呼び出し時にモジュールへ移ります。`request`が返すバッファはUtataneがコピー後にmacOSの`free`で解放します。長さにNULは含めません。
-- KAGARIの`kagari.dll`・`libkagari.dylib`・`libkagari.so`はインスタンス単位の別ABIのため専用接続で読み込みます（`filename.macos,libkagari.dylib`指定時も同じ）。保存先はKAGARIの辞書が指定する場所で、本体の`State/Plugins`へ自動移動はしません。
+- KAGARI製プラグインをmacOS用モジュールで実行する場合は、インスタンス単位の専用ABIを使います（`filename.macos,libkagari.dylib`指定時も同じ）。保存先はKAGARIの辞書が指定する場所で、本体の`State/Plugins`へ自動移動はしません。
 - AKARI製プラグインにはModulesの灯（AKARI）2.003-r5以降が必要です。r4以前の外部モジュール入口はPLUGIN/2.0を受け付けません。
 
 ## PLUGIN電文と配送
@@ -58,7 +58,8 @@ void *request(void *request_message, int32_t *message_length);
 - 許可はDLLの場所・SHA-256・用途ごとに記録します。SHIORIやSAORIの許可とは独立しています。取り消しは設定の「SHIORI」→「Windows版DLLの実行許可」から行い、次の読み込みから反映されます。
 - 同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。DLLと同じフォルダ以下の辞書・スクリプトはハッシュ照合の対象外です。配布物全体を信頼できる場合だけ許可してください。
 - 起動時の`version`応答で文字コードを設定し、以後のGET・NOTIFYを同じプロセスに送ります。DLLフォルダの配布ファイルは読み取り専用です。仮想フォルダで作成した保存データは、正常終了時に`State/Plugins`以下へプラグインごとに記録します。macOS版やWineとは別の保存先です。
-- PLUGIN/1.0専用DLL、独自の依存DLL、外部EXE、COM、Windowsの画面、通信やプラグインDLLからのSAORI直接読み込みが必要な処理は同梱ホストの対象外です。
+- 32ビット版KAGARIなどが同じフォルダの`lua54.dll`を静的にインポートする場合は、プラグイン本体とLuaランタイム、同じフォルダ以下で見つかった対応するLua拡張DLLをまとめて許可します。
+- PLUGIN/1.0専用DLL、その他の独自の依存DLL、外部EXE、COM、Windowsの画面、通信やプラグインDLLからのSAORI直接読み込みが必要な処理は同梱ホストの対象外です。
 
 汎用のWindows DLLとして認識されたプラグインでは、Wineと`utatane-dll-host.exe`を使う経路もあります。場所は`UTATANE_WINE_EXECUTABLE`、`UTATANE_WINE_PREFIX`、`UTATANE_WINDOWS_DLL_HOST`で指定できます。Wineの初回設定が完了するまで起動に時間がかかることがあります。
 

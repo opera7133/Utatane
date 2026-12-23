@@ -16,9 +16,22 @@ extension VM {
             threadHandles.insert(id)
             return 1
         case .CloseHandle where threadHandles.remove(a[0]) != nil: return 1
+        case .SetThreadPriority: return threadHandles.contains(a[0]) ? 1 : fail(6)
+        case .RaiseException:
+            guard a[0] == 0x406D_1388 else { throw HostError("unsupported guest exception") }
+            return 0 // Debugger-only thread naming notification.
+        case .Sleep: return workers.pause(nil, timeout: a[0], in: self)
+        case .SleepConditionVariableCS: return workers.pause(a[0], timeout: a[2], in: self)
+        case .WakeConditionVariable, .WakeAllConditionVariable:
+            workers.wake(a[0], all: api == .WakeAllConditionVariable)
+            return 0
         case .GetThreadPriority: return threadHandles.contains(a[0]) || a[0] == (wide ? Word.max - 1 : 0xFFFF_FFFE) ? 0 : fail(6, 0x7FFF_FFFF)
         case .OutputDebugStringA: return 0
-        case .CreateEventA:
+        case .InitializeConditionVariable:
+            try write(a[0], bytes(0, word))
+            return 0
+        case .SwitchToThread: return 0
+        case .CreateEventA, .CreateEventW:
             guard a[3] == 0, let id = (Word(0x22000) ..< 0x22100).first(where: { events[$0] == nil }) else { return fail(50) }
             events[id] = (a[1] != 0, a[2] != 0)
             return id
@@ -26,7 +39,10 @@ extension VM {
             guard events[a[0]] != nil else { return fail(6) }
             events[a[0]]?.signaled = api == .SetEvent
             return 1
-        case .WaitForSingleObject:
+        case .WaitForSingleObject, .WaitForSingleObjectEx:
+            if threadHandles.contains(a[0]), let state = workers.wait(a[0]) {
+                return state
+            }
             guard let event = events[a[0]] else { return fail(6, .max) }
             guard event.signaled else { return 258 }
             if !event.manual {
@@ -106,7 +122,8 @@ extension VM {
             return replacement
         case .VirtualAlloc: return try virtualAlloc(a)
         case .VirtualFree: return try virtualFree(a)
-        case .GetProcessHeap, .HeapCreate, .HeapDestroy, .GetCurrentThreadId, .GetCurrentProcessId: return 1
+        case .GetProcessHeap, .HeapCreate, .HeapDestroy, .GetCurrentProcessId: return 1
+        case .GetCurrentThreadId: return workers.threadID
         case .GetCurrentProcess: return .max
         case .GetCurrentThread: return Word.max - 1
         case .GetCommandLineA: return command
@@ -114,12 +131,12 @@ extension VM {
         case .GetEnvironmentStrings, .GetEnvironmentStringsW: return try copy(Data(count: api == .GetEnvironmentStrings ? 2 : 4))
         case .FreeEnvironmentStringsA, .FreeEnvironmentStringsW: return release(a[0]) == 0 ? 1 : 0
         case .GetEnvironmentVariableA, .GetEnvironmentVariableW: return fail(203)
-        case .GetCurrentDirectoryW:
+        case .GetCurrentDirectoryA, .GetCurrentDirectoryW:
             let name = String(directory.dropLast())
             if a[0] <= name.count {
                 return Word(name.count + 1)
             }
-            try write(a[1], utf16(name + "\0"))
+            try write(a[1], api == .GetCurrentDirectoryA ? Data((name + "\0").utf8) : utf16(name + "\0"))
             return Word(name.count)
         case .GetModuleFileNameA, .GetModuleFileNameW:
             guard a[0] == base || a[0] == 0, a[2] > 0 else { return 0 }
@@ -148,19 +165,28 @@ extension VM {
                 let absolute = key.replacingOccurrences(of: "/", with: "\\").hasPrefix(directory.lowercased())
                 guard a[1] == 0, a[2] == 0 || (a[2] == 8 && absolute) else { return fail(87) }
             }
+            if let path = VirtualFiles.path(key), extensions.contains(path) {
+                if api == .GetModuleHandleA || api == .GetModuleHandleW {
+                    return extensions.handle(path) ?? fail(126)
+                }
+                return try extensions.load(path, in: self, argumentCount: a.count)
+            }
             return try saori.load(key, lookupOnly: api == .GetModuleHandleA || api == .GetModuleHandleW, wide: wide, siblingDLLs: files.siblingDLLs) ?? fail(126)
         case .GetModuleHandleExW:
             let handle = try a[0] & 4 != 0 ? ((base ..< base + size).contains(a[1]) ? base : 0) : invoke(.GetModuleHandleW, [a[1]])
             try write(a[2], bytes(handle, word))
             return handle == 0 ? 0 : 1
         case .FreeLibrary:
-            if modules.values.contains(a[0]) {
+            if modules.values.contains(a[0]) || extensions.owns(a[0]) {
                 return 1
             }
             return try saori.free(a[0]) ? 1 : fail(6)
         case .GetProcAddress:
             guard a[1] > 65535 else { return fail(127) }
             let name = try string(a[1], wide: false)
+            if extensions.owns(a[0]) {
+                return extensions.export(a[0], name) ?? fail(127)
+            }
             if let thunk = try saori.procedure(a[0], name: name, caller: self) {
                 return thunk
             }
@@ -205,6 +231,7 @@ extension VM {
             // Some x86 CRT string searches miss valid SHIORI headers on the SSE2 path.
             // Keep the x64 baseline and use the conservative x86 dispatch path.
             return a[0] == 3 || a[0] == 6 || (wide && a[0] == 10) ? 1 : 0
+        case .DisableThreadLibraryCalls: return 1
         case .EncodePointer, .DecodePointer, .SetHandleCount: return a[0]
         case .SetUnhandledExceptionFilter:
             defer { exceptionFilter = a[0] }
@@ -240,7 +267,6 @@ extension VM {
             guard try number(a[0], word) == 1 else { throw HostError("invalid exclusive SRW lock release") }
             try write(a[0], bytes(0, word))
             return 0
-        case .WakeAllConditionVariable: return 0 // No other guest threads to wake.
         case .InitializeCriticalSection, .InitializeCriticalSectionEx, .InitializeCriticalSectionAndSpinCount:
             try write(a[0], Data(count: wide ? 40 : 24))
             return api == .InitializeCriticalSection ? 0 : 1
@@ -271,7 +297,7 @@ extension VM {
             }
             return bcrypt ? 0 : 1
         case .GetConsoleMode: return fail(6)
-        case .FormatMessageW: return fail(317)
+        case .FormatMessageA, .FormatMessageW: return fail(317)
         case .FindFirstFileA, .FindNextFileA, .GetFileAttributesA, .CreateFileA, .SetFilePointer, .GetFullPathNameA,
              .FindFirstFileExW, .FindFirstFileW, .FindNextFileW, .FindClose, .GetFileAttributesW:
             return try fileAPI(api, a)

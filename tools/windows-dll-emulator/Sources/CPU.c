@@ -8,6 +8,10 @@ struct guest_cpu {
     bool wide;
     void *context;
     import_handler handler;
+    uc_context *workers[4], *primary;
+    uint8_t worker_teb[4][4096];
+    bool pausing, resuming;
+    unsigned active;
 };
 
 #define CHECK(call) do { uc_err err = (call); if (err != UC_ERR_OK) return err; } while (0)
@@ -15,6 +19,7 @@ static const int arg_regs[] = {UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8, UC
 
 static void dispatch(uc_engine *engine, uint64_t address, uint32_t size, void *data) {
     guest_cpu *cpu = data;
+    if (cpu->resuming) { cpu->resuming = false; return; }
     cpu->handler(cpu->context, address);
 }
 
@@ -64,7 +69,11 @@ int cpu_open(guest_cpu **out, bool wide, void *context, import_handler handler) 
 }
 
 void cpu_close(guest_cpu *cpu) {
-    if (cpu && cpu->engine) uc_close(cpu->engine);
+    if (cpu && cpu->engine) {
+        for (int i = 0; i < 4; ++i) if (cpu->workers[i]) uc_context_free(cpu->workers[i]);
+        if (cpu->primary) uc_context_free(cpu->primary);
+        uc_close(cpu->engine);
+    }
     free(cpu);
 }
 void guest_stop(guest_cpu *cpu) { uc_emu_stop(cpu->engine); }
@@ -126,4 +135,87 @@ int cpu_args(guest_cpu *cpu, uint64_t *args, size_t count) {
 }
 int cpu_result(guest_cpu *cpu, uint64_t value) {
     return uc_reg_write(cpu->engine, cpu->wide ? UC_X86_REG_RAX : UC_X86_REG_EAX, &value);
+}
+
+// PE32 C setjmp/longjmp. Keep the jump buffer in guest memory. The thunk's
+// ret resumes the saved caller, without exposing a host jmp_buf to the guest.
+static const int jump_regs[] = {UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EDI, UC_X86_REG_ESI, UC_X86_REG_ESP};
+int cpu_save_jump(guest_cpu *cpu, uint32_t *state) {
+    if (cpu->wide) return UC_ERR_ARG;
+    for (int i = 0; i < 5; ++i) CHECK(uc_reg_read(cpu->engine, jump_regs[i], &state[i]));
+    return uc_mem_read(cpu->engine, state[4], &state[5], 4);
+}
+static uint32_t stack_top(guest_cpu *cpu) {
+    return cpu->active ? 0x07000000 + (cpu->active << 20) : CPU_STACK_END;
+}
+int cpu_restore_jump(guest_cpu *cpu, const uint32_t *state) {
+    if (cpu->wide || state[4] < stack_top(cpu) - (1 << 20) || state[4] > stack_top(cpu) - 4) return UC_ERR_ARG;
+    for (int i = 0; i < 5; ++i) CHECK(uc_reg_write(cpu->engine, jump_regs[i], &state[i]));
+    return uc_mem_write(cpu->engine, state[4], &state[5], 4);
+}
+int cpu_high_result(guest_cpu *cpu, uint32_t high) {
+    return uc_reg_write(cpu->engine, UC_X86_REG_EDX, &high);
+}
+int cpu_eax(guest_cpu *cpu, uint32_t *value) {
+    return uc_reg_read(cpu->engine, UC_X86_REG_EAX, value);
+}
+// Replace a PE32 stdcall return with calls to other stdcall functions. The
+// last return restores the original continuation and the post-call ESP.
+int cpu_prepend_calls(guest_cpu *cpu, const uint32_t *frame, size_t count, size_t arguments) {
+    if (cpu->wide || count > 264 || (arguments != 1 && arguments != 3) || count <= arguments) return UC_ERR_ARG;
+    uint32_t sp, resume;
+    CHECK(uc_reg_read(cpu->engine, UC_X86_REG_ESP, &sp));
+    if (sp < stack_top(cpu) - (1 << 20) + count * 4 || sp > stack_top(cpu) - (arguments + 1) * 4) return UC_ERR_ARG;
+    CHECK(uc_mem_read(cpu->engine, sp, &resume, 4));
+    sp += arguments * 4;
+    CHECK(uc_mem_write(cpu->engine, sp, &resume, 4));
+    sp -= count * 4;
+    CHECK(uc_mem_write(cpu->engine, sp, frame, count * 4));
+    return uc_reg_write(cpu->engine, UC_X86_REG_ESP, &sp);
+}
+
+void cpu_worker_pause(guest_cpu *cpu) {
+    if (!cpu->active) return;
+    cpu->pausing = true;
+    uc_emu_stop(cpu->engine);
+}
+
+// The caller terminates the VM on any Unicorn error. Suspended workers
+// retain registers, stack and TEB, but share the mapped DLLs and heap.
+int cpu_worker_step(guest_cpu *cpu, unsigned slot, uint32_t entry, uint32_t arg, bool expired, uint64_t timeout, bool *finished) {
+    if (cpu->wide || slot >= 4 || cpu->active || !timeout) return UC_ERR_ARG;
+    uc_engine *uc = cpu->engine;
+    uint8_t main_teb[4096];
+    uint32_t ip = entry;
+    if (!cpu->primary) CHECK(uc_context_alloc(uc, &cpu->primary));
+    CHECK(uc_context_save(uc, cpu->primary));
+    CHECK(uc_mem_read(uc, CPU_TEB, main_teb, sizeof main_teb));
+    cpu->active = slot + 1;
+    if (cpu->workers[slot]) {
+        CHECK(uc_context_restore(uc, cpu->workers[slot]));
+        CHECK(uc_mem_write(uc, CPU_TEB, cpu->worker_teb[slot], sizeof main_teb));
+        CHECK(uc_reg_read(uc, UC_X86_REG_EIP, &ip));
+        // The pause happened before the wait thunk's ret instruction.
+        if (expired) CHECK(cpu_result(cpu, 0));
+        cpu->resuming = true;
+    } else {
+        CHECK(uc_context_alloc(uc, &cpu->workers[slot]));
+        uint32_t top = stack_top(cpu), bottom = top - (1 << 20), sp = top - 8;
+        uint32_t frame[] = {CPU_RETURN, arg}, thread[] = {UINT32_MAX, top, bottom};
+        CHECK(uc_mem_map(uc, bottom, 1 << 20, UC_PROT_READ | UC_PROT_WRITE));
+        CHECK(uc_mem_write(uc, sp, frame, sizeof frame));
+        CHECK(uc_mem_write(uc, CPU_TEB, thread, sizeof thread));
+        CHECK(uc_reg_write(uc, UC_X86_REG_ESP, &sp));
+    }
+    cpu->pausing = false;
+    CHECK(uc_emu_start(uc, ip, CPU_RETURN, timeout, 0));
+    CHECK(uc_reg_read(uc, UC_X86_REG_EIP, &ip));
+    *finished = ip == CPU_RETURN;
+    if (!*finished && (!cpu->pausing || ip < CPU_THUNKS || ip >= CPU_RETURN)) return -1;
+    CHECK(uc_context_save(uc, cpu->workers[slot]));
+    CHECK(uc_mem_read(uc, CPU_TEB, cpu->worker_teb[slot], sizeof main_teb));
+    CHECK(uc_mem_write(uc, CPU_TEB, main_teb, sizeof main_teb));
+    CHECK(uc_context_restore(uc, cpu->primary));
+    cpu->active = 0;
+    return UC_ERR_OK;
 }

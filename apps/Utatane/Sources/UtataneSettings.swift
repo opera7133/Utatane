@@ -1491,8 +1491,15 @@ private struct WindowsDLLPermissionSection: View {
             ForEach(approvals.entries) { entry in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(verbatim: entry.ghostName + " · " + entry.role.rawValue)
+                        Text(verbatim: entry.ghostName + " · " + entry.role.rawValue + (entry.includesLua54 ? " + lua54.dll" : ""))
                         Text(verbatim: entry.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        if !entry.luaExtensionNames.isEmpty {
+                            DisclosureGroup {
+                                ForEach(entry.luaExtensionNames, id: \.self) { name in
+                                    Text(verbatim: name).font(.caption).textSelection(.enabled)
+                                }
+                            } label: { Text(verbatim: "Lua") }
+                        }
                     }
                     Spacer()
                     Button("許可を取り消す") {

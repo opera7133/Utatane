@@ -54,9 +54,9 @@ UTATANE_WINDOWS_PLUGIN_APPROVALS=/path/to/plugin.json \
 
 ## 対応範囲
 
-`loadu` または `load`、`request`、`unload` を扱う。静的 TLS、ヒープ、時刻、文字コード変換、乱数、単一スレッド向け同期処理、仮想ファイル操作は一部の API に対応。独自の依存 DLL、UPX 圧縮、CLR、通信、独自の Windows 画面、外部プロセスは対象外。
+`loadu` または `load`、`request`、`unload` を扱う。静的 TLS、ヒープ、時刻、文字コード変換、乱数、単一スレッド向け同期処理、仮想ファイル操作は一部の API に対応。未対応の依存 DLL、UPX 圧縮、CLR、通信、独自の Windows 画面、外部プロセスは対象外。
 
-DLLには仮想フォルダ内の実際のファイル名を渡す。ファイル名に合わせて設定や辞書を選ぶ栞も同じ経路で扱える。PE32では `msvcrt.dll` の静的インポートのうち、[初期化関数の呼び出し](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/initterm-initterm-e)、メモリ操作、Cロケールの文字列処理、[ファイル入出力](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fopen-wfopen)の一部に対応する。入出力先はWin32 APIと共通の仮想ファイル。未実装の関数を呼ぶとライブラリ名と関数名を返して停止する。
+DLLには仮想フォルダ内の実際のファイル名を渡す。ファイル名に合わせて設定や辞書を選ぶ栞も同じ経路で扱える。PE32では `msvcrt.dll`・`vcruntime140.dll`・Universal CRT の静的インポートのうち、[初期化関数の呼び出し](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/initterm-initterm-e)、メモリ操作、Cロケールの文字列処理、[ファイル入出力](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fopen-wfopen)の一部に対応する。入出力先はWin32 APIと共通の仮想ファイル。未実装の関数を呼ぶとライブラリ名と関数名を返して停止する。
 
 ### Windows 栞からの SAORI 呼び出し
 
@@ -78,18 +78,30 @@ PE32・PE32+ のインポート表では、名前と関数番号の両方を読�
 
 ### 仮想ファイルと信頼範囲
 
-SHIORI と PLUGIN では DLL と同じフォルダ以下にある通常ファイルを起動時に読み取り専用で取り込む。栞がこれらを辞書や実行可能なスクリプトとして扱う場合がある。SHA-256 の照合対象は DLL 本体に限られるため、配布物全体を確認し、許可リストや個人情報は別の場所に保管する。辞書の更新は栞の再起動で反映される。
+SHIORI と PLUGIN では DLL と同じフォルダ以下にある通常ファイルを起動時に読み取り専用で取り込む。栞がこれらを辞書や実行可能なスクリプトとして扱う場合がある。SHA-256 の照合対象は許可した DLL に限られるため、配布物全体を確認し、許可リストや個人情報は別の場所に保管する。辞書の更新は栞の再起動で反映される。
 
 - 入力はファイルごとに 8 MiB、合計 32 MiB、フォルダを含めて最大 4,096 項目。ドットで始まる名前、シンボリックリンク、複数のハードリンクを持つファイル、拡張子が dll・exe・dylib・so のファイル、8 MiB を超えるファイルは対象外。
 - Windows 側では仮想ルート以下の相対パスと仮想絶対パスを扱う。大文字と小文字を同一視し、最大 32 階層。親への移動、別ドライブ、ネットワークパスは対象外。ファイル検索は A 系と W 系 API の単一フォルダ内で `*` と `?` に対応。
 - 書き込み先はメモリ上の仮想領域。配布ファイルは読み取り専用。仮想ファイルは最大 64 個、各 1 MiB、合計 4 MiB、作成するディレクトリは 128 個まで。SAORI は配布ファイルの取り込み対象外で、仮想領域はセッション内だけで有効。
 - SHIORI の正常終了時に作成したディレクトリと仮想ファイル（`.log` を除く）をゴーストの State 配下に原子的に保存する。アプリの許可では同じ実パスの更新後も再許可で以前の保存を引き継ぐ。開発用 JSON では実パスと SHA-256 ごとに分ける。保存時には読み込み時点の内容と照合し、前回分を .bak に保存する。保存用 JSON は Base64 変換後 1 MiB まで。
 
+### Lua 5.4
+
+アプリで許可した x86 SHIORI・PLUGIN の静的インポートに `lua54.dll` がある場合、同じフォルダの x86 版を一緒に照合する。ホストはそれぞれの SHA-256 を検証し、同じ仮想アドレス空間に配置して名前付きの関数を解決する。開発用の単体 DLL 許可 JSON は依存 DLL の許可と別扱い。
+
+[Lua の C モジュール](https://www.lua.org/manual/5.4/manual.html#pdf-package.searchers)は同じフォルダ以下の x86 DLL が対象。`lua54.dll` をインポートし、`luaopen_*` を公開するものを最大16件まで許可画面に表示する。候補のファイルサイズと展開後のイメージは各4 MiBまで。拡張候補を探す際の DLL 読み込みは合計32 MiBまで。許可した拡張を [Lua が読み込む時](https://www.lua.org/source/5.4/loadlib.c.html)に、ホストが相対パスと SHA-256 を再確認してから配置する。初期化は読み込み時、解放はセッション終了時。Lua のファイル存在確認には空の読み取り用ハンドルを返し、実行ファイルの内容は仮想ファイルの対象外。
+
+LuaSocket はオフライン扱い。名前解決と接続には失敗を返す。拡張 DLL からの `_beginthreadex` はセッションあたり最大4件。ホスト呼び出しの合間に、同じ実行期限内で順番に処理する。条件変数とタイマー待機は一部対応。常時実行や厳密な並列処理、静的 TLS 付きの Lua ランタイム本体、C++ 例外、終了時の CRT コールバックは対象外。
+
 ## テスト
 
 `mise run check` では PE 解析と仮想ファイルを合成データで検査する。`mise run build-native-dll-host` ではさらに合成 DLL の実行、文字コード変換、ハッシュ照合、プロセス間通信を確認する。
 
 実DLLの任意テストは、上記の `UTATANE_WINDOWS_DLL_NATIVE_HOST` と、`UTATANE_EMULATED_YAYA5_DLL`、`UTATANE_EMULATED_YAYA6_DLL`、`UTATANE_EMULATED_SATORI_DLL`、`UTATANE_EMULATED_KAWARI_DLL` のうち検証したいDLLの絶対パスを設定して `swift test --package-path packages --filter WindowsEmulatedShioriTests` を実行する。指定したDLLを一時フォルダにコピーし、合成辞書とテスト専用の許可情報で起動・会話・終了・再起動を確認する。
+
+KAGARI の任意テストでは、`UTATANE_WINDOWS_DLL_NATIVE_HOST` と `UTATANE_EMULATED_KAGARI_DLL` にホストと32ビット版栞の絶対パスを指定する。栞と同じフォルダの `lua54.dll` も一時コピーし、合成辞書で Lua モジュールの読み込み、応答、終了、保存データの再読み込みを確認する。
+
+実辞書のテストを追加する場合は、`UTATANE_EMULATED_KAGARI_MASTER` に信頼できる `ghost/master` の絶対パスを指定する。テスト用の一時コピーで付属の栞、Lua、検出した拡張 DLL を許可する。起動・ダブルクリック・終了に応答し、`kagari_save.lua` を保存する辞書が対象。
 
 PLUGIN/2.0 の任意テストでは `UTATANE_WINDOWS_DLL_NATIVE_HOST` と `UTATANE_EMULATED_PLUGIN_DIRECTORY` にホストと信頼するプラグインのディレクトリをそれぞれ指定し、`swift test --package-path packages --filter WindowsEmulatedPluginTests` を実行する。`version` でバージョン情報、`OnMenuExec` で Script または Event が返るプラグインを一時コピーして使う。保存先は `State/Plugins` 以下に相当するテスト用フォルダ。
 

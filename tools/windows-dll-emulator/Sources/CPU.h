@@ -27,3 +27,12 @@ int cpu_write(guest_cpu *cpu, uint64_t address, const void *bytes, size_t size);
 int cpu_call(guest_cpu *cpu, uint64_t address, const uint64_t *args, size_t count, uint64_t timeout_us, uint64_t *result);
 int cpu_args(guest_cpu *cpu, uint64_t *args, size_t count);
 int cpu_result(guest_cpu *cpu, uint64_t value);
+int cpu_save_jump(guest_cpu *cpu, uint32_t *state);
+int cpu_restore_jump(guest_cpu *cpu, const uint32_t *state);
+int cpu_high_result(guest_cpu *cpu, uint32_t high);
+int cpu_eax(guest_cpu *cpu, uint32_t *value);
+int cpu_prepend_calls(guest_cpu *cpu, const uint32_t *frame, size_t count, size_t arguments);
+
+// Cooperative PE32 guest workers, scheduled only between host calls.
+int cpu_worker_step(guest_cpu *cpu, unsigned slot, uint32_t entry, uint32_t arg, bool expired, uint64_t timeout, bool *finished);
+void cpu_worker_pause(guest_cpu *cpu);

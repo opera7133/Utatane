@@ -2,14 +2,15 @@ import CryptoKit
 import Darwin
 import Foundation
 
-func approved(_ path: String, _ digest: String, relativeTo root: Int32) throws -> Data {
+func approved(_ path: String, _ digest: String, relativeTo root: Int32, singleLink: Bool = false) throws -> Data {
     let fd = openat(root, path, O_RDONLY | (root == AT_FDCWD ? O_NOFOLLOW : O_NOFOLLOW_ANY) | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw HostError("cannot open approved DLL") }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? handle.close() }
     var info = stat()
     let limit = 16 << 20
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, info.st_size <= limit,
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+          !singleLink || info.st_nlink == 1, info.st_size > 0, info.st_size <= limit,
           let data = try handle.read(upToCount: limit + 1), data.count == info.st_size
     else {
         throw HostError("approved DLL is not a regular file of supported size")
@@ -45,18 +46,30 @@ func send(_ data: Data) throws {
     try FileHandle.standardOutput.write(contentsOf: bytes(Word(data.count), 4) + data)
 }
 
-private func loadVM(_ path: String, digest: String, includeContent: Bool) throws -> VM {
+private func loadVM(_ path: String, digest: String, luaDigest: String?, includeContent: Bool) throws -> VM {
     guard includeContent else { return try VM(approved(path, digest, relativeTo: AT_FDCWD)) }
     let dll = URL(filePath: path)
     let root = try VirtualFiles.openRoot(dll.deletingLastPathComponent())
     defer { close(root) }
-    let vm = try VM(approved(dll.lastPathComponent, digest, relativeTo: root), filename: dll.lastPathComponent)
+    let data = try approved(dll.lastPathComponent, digest, relativeTo: root)
+    let lua = try luaDigest.map { try approved("lua54.dll", $0, relativeTo: root, singleLink: true) }
+    let vm = try VM(data, filename: dll.lastPathComponent, lua: lua)
     try vm.files.mount(root, shioriName: dll.lastPathComponent)
     return vm
 }
 
 func serve(_ args: [String]) throws {
     var flags = Array(args.dropFirst(3))
+    var luaDigest: String?
+    if flags.count >= 2, flags[flags.count - 2] == "--lua54" {
+        luaDigest = flags.removeLast()
+        flags.removeLast()
+        guard flags.contains("--content") else { throw HostError("Lua requires a content directory") }
+    }
+    let hasExtensions = flags.last == "--lua-extensions"
+    if hasExtensions {
+        flags.removeLast()
+    }
     var diagnostics = flags.last == "--diagnostics"
     if diagnostics {
         flags.removeLast()
@@ -68,10 +81,23 @@ func serve(_ args: [String]) throws {
     guard args.count >= 3, flags == [] || flags == ["--state"] || flags == ["--content"] || flags == ["--state", "--content"] else {
         throw HostError("the helper requires a DLL path and approved SHA-256")
     }
-    let vm = try loadVM(args[1], digest: args[2], includeContent: flags.contains("--content"))
+    let vm = try loadVM(args[1], digest: args[2], luaDigest: luaDigest, includeContent: flags.contains("--content"))
     if flags.contains("--state") {
         guard let snapshot = try receive() else { throw HostError("missing virtual state") }
         try vm.files.restore(snapshot)
+    }
+    if hasExtensions {
+        guard luaDigest != nil, let payload = try receive(), payload.count <= 65536,
+              let grants = try? JSONDecoder().decode([String: String].self, from: payload),
+              !grants.isEmpty, grants.count <= 16 else { throw HostError("invalid Lua extension manifest") }
+        let directory = URL(filePath: args[1]).deletingLastPathComponent()
+        for (name, digest) in grants {
+            try vm.extensions.register(name) {
+                let root = try VirtualFiles.openRoot(directory)
+                defer { close(root) }
+                return try approved(name, digest, relativeTo: root, singleLink: true)
+            }
+        }
     }
     if bridge {
         guard flags.contains("--content"), let payload = try receive(), payload.count <= 65536,

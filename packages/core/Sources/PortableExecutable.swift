@@ -18,6 +18,33 @@ public struct PortableExecutable {
         return image.exportNames.contains("request")
     }
 
+    package static func isLua54Extension(_ data: Data) -> Bool {
+        guard importsX86Library("lua54.dll", in: data), let image = PortableExecutable(data),
+              let pe = image.u32(0x3C), let flags = image.u16(pe + 22), flags & 0x2000 != 0,
+              image.directory(13) == nil, image.directory(14) == nil else { return false }
+        return image.exportNames.contains { $0.hasPrefix("luaopen_") }
+    }
+
+    /// Only static PE32 imports can be paired with an approved x86 runtime.
+    package static func importsX86Library(_ library: String, in data: Data) -> Bool {
+        guard let image = PortableExecutable(data), let pe = image.u32(0x3C),
+              image.u16(pe + 4) == 0x14C, image.u16(pe + 24) == 0x10B,
+              let (rva, size) = image.directory(1) else { return false }
+        let length = library.utf8.count + 1
+        for index in 0 ..< min(size / 20, 1024) {
+            guard let descriptor = image.offset(rva + index * 20, length: 20),
+                  let name = image.u32(descriptor + 12), name != 0 else { return false }
+            if let offset = image.offset(name, length: length),
+               image.bytes[offset + length - 1] == 0,
+               let value = String(data: image.bytes[offset ..< offset + length - 1], encoding: .ascii),
+               value.lowercased() == library.lowercased()
+            {
+                return true
+            }
+        }
+        return false
+    }
+
     let bytes: Data
     private var sections = 0
     private var count = 0

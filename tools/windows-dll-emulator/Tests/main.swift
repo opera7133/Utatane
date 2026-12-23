@@ -248,6 +248,63 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         return 0x100000
     }
     try expect(try pe.image.number(4096 + 160, pe.word) == 0x100000)
+    if !wide {
+        // A PE32 caller with a static Lua import and a separate DLL with no request export.
+        var caller = data
+        caller.replaceSubrange(688 ..< 698, with: "Lua54.DLL\0".utf8)
+        caller.replaceSubrange(706 ..< 715, with: "lua_echo\0".utf8)
+        var library = fixture(false)
+        library.replaceSubrange(564 ..< 573, with: "lua_echo\0".utf8)
+        try reject { _ = try PEImage(library) }
+        let runtime = try PEImage(library, dependency: true)
+        try expect(runtime.exports["lua_echo"] == 0x1000_1050)
+        #if NATIVE
+            // Tail-call the dependency through the relocated caller's import table.
+            caller.replaceSubrange(592 ..< 598, with: Data([0xFF, 0x25]) + bytes(pe.base + 4096 + 160, 4))
+            try reject { _ = try VM(caller) }
+            try reject { _ = try VM(caller, lua: fixture(false)) }
+            try reject { _ = try VM(caller, lua: fixture(true)) }
+            try reject { _ = try VM(data, lua: library) }
+            let vm = try VM(caller, lua: library)
+            try vm.start()
+            try expect(try vm.request(Data([7])) == Data([7]))
+            try reject { try vm.write(runtime.base + 4096 + 80, Data([0])) }
+            var module = caller
+            module.replaceSubrange(564 ..< 577, with: "luaopen_echo\0".utf8)
+            // A short stdcall DllMain accepts both attach and detach.
+            module.replaceSubrange(104 ..< 108, with: bytes(4096 + 360, 4))
+            module.replaceSubrange(872 ..< 880, with: [0xB8, 1, 0, 0, 0, 0xC2, 12, 0])
+            // The worker waits for condition 7 and returns after being signaled.
+            let wait = try vm.thunk(kernel, "SleepConditionVariableCS")
+            let body = Data([0x6A, 0xFF, 0x6A, 0, 0x6A, 7, 0xB8]) + bytes(wait, 4) + Data([0xFF, 0xD0, 0xC2, 4, 0])
+            module.replaceSubrange(900 ..< 900 + body.count, with: body)
+            for path in ["../escape.dll", "C:/tmp/lib.dll", "/abs.dll", "lua54.dll", "lib/./bad.dll"] {
+                try reject { try vm.extensions.register(path) { module } }
+            }
+            let modulePath = try vm.copy(Data("lib/echo.dll\0".utf8))
+            let load = try vm.thunk(kernel, "LoadLibraryExA")
+            try expect(try vm.call(load, [modulePath, 0, 0]) == 0)
+            try vm.extensions.register("lib/Echo.dll") { module }
+            try reject { try vm.extensions.register("lib/echo.dll") { module } }
+            let handle = try vm.call(load, [modulePath, 0, 0])
+            try expect(handle != 0 && handle != runtime.base && handle != pe.base)
+            try expect(try vm.call(load, [modulePath, 0, 0]) == handle)
+            let open = try vm.invoke(.GetProcAddress, [handle, vm.copy(Data("luaopen_echo\0".utf8))])
+            try expect(open == handle + 4096 + 80)
+            try expect(try vm.invoke(.GetProcAddress, [handle, vm.copy(Data("request\0".utf8))]) == 0)
+            try reject { try vm.write(open, Data([0])) }
+            let worker = try vm.workers.create([0, 0, handle + 4096 + 388, 0, 0, 0], in: vm)
+            try expect(worker != 0)
+            try expect(try vm.request(Data([8])) == Data([8]))
+            try expect(vm.workers.wait(worker) == 258)
+            vm.workers.wake(7, all: false)
+            try expect(try vm.request(Data([9])) == Data([9]))
+            try expect(vm.workers.wait(worker) == 0)
+            try expect(try vm.invoke(.FreeLibrary, [handle]) == 1)
+            try expect(try vm.call(vm.thunk("ws2_32.dll", "getaddrinfo"), [0, 0, 0, 0]) == 10050)
+            try vm.close()
+        #endif
+    }
     let flag: Word = 1 << (wide ? 63 : 31)
     data.replaceSubrange(688 ..< 699, with: "WS2_32.dll\0".utf8)
     put(512 + 144, flag | 115, word)
@@ -519,10 +576,10 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         let path = URL(filePath: CommandLine.arguments[2]).appending(path: "echo.dll")
         try dll.write(to: path)
         let hash = SHA256.hash(data: dll).map { String(format: "%02x", $0) }.joined()
-        func run(_ payload: Data, _ digest: String, status: Int32 = 0) throws -> Data {
+        func run(_ payload: Data, _ digest: String, status: Int32 = 0, extra: [String] = []) throws -> Data {
             let p = Process()
             p.executableURL = URL(filePath: CommandLine.arguments[1])
-            p.arguments = [path.path, digest, "--state"]
+            p.arguments = [path.path, digest, "--state"] + extra
             p.environment = ["PATH": "/usr/bin:/bin"]
             let incoming = Pipe(), outgoing = Pipe()
             p.standardInput = incoming
@@ -542,6 +599,10 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         try expect(try run(bytes(3, 4) + Data("{}".utf8), hash, status: 1).number(0) == 0xFFFF_FFFF)
         try expect(try run(state, String(repeating: "0", count: 64), status: 1).number(0) == 0xFFFF_FFFF)
         if !vm.wide {
+            let lua = path.deletingLastPathComponent().appending(path: "lua54.dll")
+            try dll.write(to: lua)
+            let wrong = try run(state, hash, status: 1, extra: ["--content", "--lua54", String(repeating: "0", count: 64)])
+            try expect(String(decoding: wrong.dropFirst(8), as: UTF8.self).contains("SHA-256 changed"))
             var busy = dll
             busy.replaceSubrange(592 ..< 594, with: [0xEB, 0xFE])
             try busy.write(to: path)

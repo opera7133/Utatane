@@ -6,7 +6,7 @@ let libraries: [String: Set<WinAPI>] = [
     kernel: Set(WinAPI.allCases).subtracting(windowAPIs).subtracting([
         .ProcessPrng, .BCryptGenRandom, .SystemFunction036, .NtReadFile, .NtWriteFile, .RtlNtStatusToDosError
     ]),
-    // Permit unused static imports from Winsock and Shell32. Calls still fail.
+    // Only Lua modules have offline Winsock stubs. No network or shell access.
     "ws2_32.dll": [], "shell32.dll": [], "user32.dll": windowAPIs, "bcryptprimitives.dll": [.ProcessPrng],
     "bcrypt.dll": [.BCryptGenRandom], "advapi32.dll": [.SystemFunction036],
     "api-ms-win-core-synch-l1-2-0.dll": [.WakeByAddressSingle, .WakeByAddressAll],
@@ -32,7 +32,13 @@ final class VM {
         wide ? 8 : 4
     }
 
-    private var cpu: OpaquePointer?
+    private(set) var dependency: PEImage?
+    let workers = GuestWorkers()
+    let extensions = LuaExtensions()
+    private(set) var tlsVector: Word = 0
+    private var attachReturns: [Word: (Word, Bool)] = [:]
+    var unavailableExtension: String?
+    private(set) var cpu: OpaquePointer?
     private var failure: Error?
     private var calls: UInt32 = 0
     static func checkFootprint(limit: Int = 512 << 20) throws {
@@ -50,9 +56,18 @@ final class VM {
     private var thunks: [String: Word] = [:]
     private var singleThreadReturns = Set<Word>()
     private var callbackCode = Set<Word>()
-    private var runtimeImports: [Word: String] = [:]
+    private var offlineImports: [Word: String] = [:]
+    private var runtimeImports: [Word: (String, String)] = [:]
     private var locale: Word = 0
+    private(set) var floatingResult: Word = 0
     var cLocale: Word = 0
+    var streamBuffers: Word = 0
+    var crtTypes: Word = 0
+    var crtLocaleNames: Word = 0
+    var crtLocaleInfo: Word = 0
+    var crtTime: Word = 0
+    var crtErrno: Word = 0
+    var crtErrorMessage: Word = 0
     var command: Word = 0
     var commandW: Word = 0
     var threadHandles = Set<Word>()
@@ -65,7 +80,7 @@ final class VM {
     var files = VirtualFiles()
     let modules = Dictionary(uniqueKeysWithValues: libraries.filter { !$0.value.isEmpty }.keys.sorted().enumerated().map { ($1, Word(0x10001 + $0)) })
 
-    init(_ data: Data, filename: String = "module.dll") throws {
+    init(_ data: Data, filename: String = "module.dll", lua: Data? = nil) throws {
         guard VirtualFiles.valid(filename) else { throw HostError("invalid guest module name") }
         moduleName = directory + filename
         var pe = try PEImage(data)
@@ -95,15 +110,41 @@ final class VM {
         })
         try check(cpu_map(cpu, 0x1000000, Int(maxImage), 3))
         locale = try copy(Data("00000411\0".utf8))
-        try pe.bind(thunk)
+        if let lua {
+            var library = try PEImage(lua, dependency: true)
+            let region = library.base ..< library.base + aligned(Word(library.image.count))
+            guard !wide, !library.wide, library.template == nil, !region.overlaps(base ..< base + size) else {
+                throw HostError("expected a separate x86 Lua runtime without static TLS")
+            }
+            try library.bind(thunk)
+            var linked = false
+            try pe.bind { module, symbol in
+                guard module == "lua54.dll" else { return try thunk(module, symbol) }
+                guard let address = library.exports[symbol] else { throw HostError("missing lua54.dll export") }
+                linked = true
+                return address
+            }
+            guard linked else { throw HostError("unused Lua dependency") }
+            try check(cpu_map(cpu, library.base, region.count, 1))
+            try write(library.base, library.image)
+            for (range, access) in library.sections {
+                try check(cpu_protect(cpu, library.base + range.lowerBound, range.count, access))
+            }
+            dependency = library
+        } else {
+            try pe.bind(thunk)
+        }
         try check(cpu_map(cpu, base, Int(size), 1))
         try write(base, pe.image)
         for (range, access) in pe.sections {
             try protect(range, access)
         }
-        if let template = pe.template {
-            let vector = try copy(bytes(copy(template), word))
-            try write(Word(CPU_TEB) + (wide ? 0x58 : 0x2C), bytes(vector, word))
+        if pe.template != nil || lua != nil {
+            tlsVector = try copy(Data(count: Int(word) * (lua == nil ? 1 : 17)))
+            if let template = pe.template {
+                try write(tlsVector, bytes(copy(template), word))
+            }
+            try write(Word(CPU_TEB) + (wide ? 0x58 : 0x2C), bytes(tlsVector, word))
         }
         command = try copy((moduleName + "\0").data(using: sjis, allowLossyConversion: true) ?? Data([0]))
         commandW = try copy(utf16(moduleName + "\0"))
@@ -241,6 +282,11 @@ final class VM {
         if deadline != 0 {
             guard !range.overlaps(Word(CPU_THUNKS) ..< Word(CPU_RETURN) + page),
                   !range.overlaps(Word(CPU_GDT) ..< Word(CPU_TEB)) else { throw HostError("protected guest write") }
+            for library in extensions.images + [dependency].compactMap(\.self) where range.overlaps(library.base ..< library.base + aligned(Word(library.image.count))) {
+                guard range.lowerBound >= library.base, library.sections.contains(where: {
+                    $0.1 == 3 && library.base + $0.0.lowerBound <= range.lowerBound && range.upperBound <= library.base + $0.0.upperBound
+                }) else { throw HostError("read-only dependency section") }
+            }
             let part = range.clamped(to: base ..< base + size)
             if !part.isEmpty {
                 let first = Int((part.lowerBound - base) / page)
@@ -347,21 +393,39 @@ final class VM {
             return existing
         }
         let label = key.prefix(192).map { $0.isLetter || $0.isNumber || "_.!@?#-".contains($0) ? $0 : "?" }
-        let runtime = library == "msvcrt.dll" && !wide
+        let runtime = !wide && Self.runtimeLibraries.contains(library)
         guard let allowed = runtime ? Set<WinAPI>() : libraries[library] else { throw HostError("unsupported Windows dependency: " + String(label)) }
         let api = WinAPI(rawValue: name).flatMap { allowed.contains($0) ? $0 : nil }
         let address = Word(CPU_THUNKS) + Word(thunks.count) * 32
         guard address < CPU_RETURN else { throw HostError("too many Windows imports") }
         let code: Data
-        if runtime, name == "_initterm" {
+        if library == "ws2_32.dll", dependency != nil, let slots = Self.offlineSockets[name] {
+            offlineImports[address] = name
+            code = Data([0xC2, slots * 4, 0])
+        } else if runtime, name == "_initterm_e" {
+            // As _initterm, but stop and return the first nonzero constructor result.
+            code = Data([0x56, 0x8B, 0x74, 0x24, 8, 0x31, 0xC0, 0x3B, 0x74, 0x24, 12, 0x73, 15,
+                         0x8B, 0x06, 0x83, 0xC6, 4, 0x85, 0xC0, 0x74, 0xEF, 0xFF, 0xD0,
+                         0x85, 0xC0, 0x74, 0xE9, 0x5E, 0xC3])
+            callbackCode.formUnion(address ..< address + Word(code.count))
+        } else if runtime, name == "_initterm" {
             // cdecl. Preserve ESI and call non-null guest constructors in [first, last).
             code = Data([0x56, 0x8B, 0x74, 0x24, 8, 0x3B, 0x74, 0x24, 12, 0x73, 13,
                          0x8B, 0x06, 0x83, 0xC6, 4, 0x85, 0xC0, 0x74, 0xF1,
                          0xFF, 0xD0, 0xEB, 0xED, 0x5E, 0xC3])
             callbackCode.formUnion(address ..< address + Word(code.count))
         } else if runtime {
-            runtimeImports[address] = name
-            code = Data([0xC3])
+            runtimeImports[address] = (library, name)
+            if Self.floatingFunctions.contains(name) {
+                // PE32 returns double in ST(0). Load it from guest scratch storage.
+                if floatingResult == 0 {
+                    floatingResult = try copy(Data(count: 8))
+                }
+                code = Data([0xDD, 0x05]) + bytes(floatingResult, 4) + Data([0xC3])
+                callbackCode.formUnion((address + 1) ..< address + Word(code.count))
+            } else {
+                code = Data([0xC3])
+            }
         } else if api == .EnumSystemLocalesA {
             // Invoke the guest callback once for ja-JP, then return TRUE.
             if wide {
@@ -384,8 +448,30 @@ final class VM {
         return address
     }
 
+    /// Resume the caller only after TLS callbacks and DllMain have run on the
+    /// guest stack. This keeps the original instruction and time limits active.
+    func attach(_ image: PEImage, argumentCount: Int) throws {
+        var functions = image.callbacks
+        if image.entry != 0 {
+            functions.append(image.base + image.entry)
+        }
+        guard !functions.isEmpty else { return }
+        let finish = try returnThunk("attach:" + String(image.base))
+        attachReturns[finish] = (image.base, image.entry != 0)
+        var frame = [UInt32(functions[0])]
+        frame += [UInt32](repeating: 0, count: argumentCount)
+        for (i, _) in functions.enumerated() {
+            let next = i + 1 < functions.count ? functions[i + 1] : finish
+            frame += [UInt32(next), UInt32(image.base), 1, 0]
+        }
+        try check(cpu_prepend_calls(cpu, frame, frame.count, argumentCount))
+    }
+
     func saoriThunk(_ handle: Word, _ name: String) throws -> Word {
-        let key = "saori:\(handle):\(name)"
+        try returnThunk("saori:\(handle):\(name)")
+    }
+
+    private func returnThunk(_ key: String) throws -> Word {
         if let existing = thunks[key] {
             return existing
         }
@@ -412,8 +498,19 @@ final class VM {
             try check(cpu_args(cpu, &values, count))
             return values
         }
-        if let name = runtimeImports[address] {
-            try check(cpu_result(cpu, runtimeCall(name, arguments)))
+        if let (base, checkResult) = attachReturns[address] {
+            var value: UInt32 = 0
+            try check(cpu_eax(cpu, &value))
+            guard !checkResult || value != 0 else { throw HostError("Lua extension rejected load") }
+            try check(cpu_result(cpu, base))
+            return
+        }
+        if let name = offlineImports[address], let slots = Self.offlineSockets[name] {
+            try check(cpu_result(cpu, offlineSocket(name, arguments(Int(slots)))))
+            return
+        }
+        if let (library, name) = runtimeImports[address] {
+            try check(cpu_result(cpu, runtimeCall(library, name, arguments)))
             return
         }
         if imports[address] == nil, let result = try saori.invoke(address, caller: self, arguments: arguments) {
@@ -439,20 +536,33 @@ final class VM {
             throw failure
         }
         try check(status)
+        do { try workers.step(in: self, deadline: deadline) }
+        catch { throw failure ?? error }
+        if let failure {
+            throw failure
+        }
         return result
     }
 
     func start(performLoad: Bool = true, loadingContent: Bool = false) throws {
+        if let library = dependency, library.entry != 0, try call(library.base + library.entry, [library.base, 1, 0]) == 0 {
+            throw HostError("Lua DllMain rejected load")
+        }
         for callback in callbacks {
             try call(callback, [base, 1, 0])
         }
         if entry != 0, try call(base + entry, [base, 1, 0]) == 0 {
             throw HostError("DllMain rejected load")
         }
-        if performLoad, let load = exports["loadu"] ?? exports["load"],
-           try call(load, [copy(Data((directory + "\0").utf8)), Word(directory.utf8.count)], timeout: loadingContent ? 16_000_000 : 6_800_000) == 0
-        {
-            throw HostError("DLL rejected load")
+        guard performLoad, let load = exports["loadu"] ?? exports["load"] else { return }
+        do {
+            let path = try copy(Data((directory + "\0").utf8))
+            guard try call(load, [path, Word(directory.utf8.count)], timeout: loadingContent ? 16_000_000 : 6_800_000) != 0 else {
+                throw HostError("DLL rejected load")
+            }
+        } catch let error as HostError {
+            guard dependency != nil, let unavailableExtension else { throw error }
+            throw HostError("unsupported Windows dependency: Lua probed " + unavailableExtension + " (" + error.description + ")")
         }
     }
 
@@ -480,6 +590,18 @@ final class VM {
         }
         for callback in callbacks {
             try call(callback, [base, 0, 0])
+        }
+        workers.stop()
+        for image in extensions.images.reversed() {
+            if image.entry != 0 {
+                try call(image.base + image.entry, [image.base, 0, 0])
+            }
+            for callback in image.callbacks {
+                try call(callback, [image.base, 0, 0])
+            }
+        }
+        if let library = dependency, library.entry != 0 {
+            try call(library.base + library.entry, [library.base, 0, 0])
         }
         try saori.close()
     }

@@ -59,7 +59,7 @@ struct PEImage {
     private(set) var callbacks: [Word] = []
     private(set) var template: Data?
 
-    init(_ file: Data) throws {
+    init(_ file: Data, dependency: Bool = false, extensionSlot: Word? = nil) throws {
         guard try file.number(0, 2) == 0x5A4D else { throw HostError("missing DOS signature") }
         let pe = try file.number(60)
         guard try file.number(pe) == 0x4550, try file.number(pe + 22, 2) & 0x2000 != 0 else {
@@ -76,7 +76,7 @@ struct PEImage {
         let count = try file.number(pe + 6, 2)
         let dir = opt + (wide ? 112 : 96)
         let entries = try file.number(dir - 4)
-        guard size > 0, size <= maxImage, headers <= size, entries <= 16, dir + entries * 8 <= table,
+        guard size > 0, size <= (extensionSlot == nil ? maxImage : 4 << 20), headers <= size, entries <= 16, dir + entries * 8 <= table,
               count > 0, count <= 96, table + count * 40 <= headers else { throw HostError("invalid PE headers or image size") }
         let head = try file.checked(0, headers)
         image = Data(count: Int(size))
@@ -93,8 +93,13 @@ struct PEImage {
         }
         let preferred = try file.number(opt + (wide ? 24 : 28), wide ? 8 : 4)
         if directories[5] != nil {
-            base = 0x6000_0000
-        } else if (0x1000_0000 ... 0x7000_0000).contains(preferred), preferred % page == 0 {
+            if let slot = extensionSlot {
+                guard slot < 16 else { throw HostError("too many extensions") }
+                base = 0x3000_0000 + slot * 0x400000
+            } else {
+                base = dependency ? 0x5000_0000 : 0x6000_0000
+            }
+        } else if extensionSlot == nil, (0x1000_0000 ... 0x7000_0000).contains(preferred), preferred % page == 0 {
             base = preferred
         } else {
             throw HostError("PE image cannot be relocated")
@@ -131,9 +136,9 @@ struct PEImage {
         if let reloc = directories[5] {
             try relocate(reloc, base &- preferred)
         }
-        try readExports()
+        try readExports(dependency: dependency)
         if let tls = directories[9] {
-            try readTLS(tls)
+            try readTLS(tls, indexValue: extensionSlot.map { $0 + 1 } ?? 0)
         }
     }
 
@@ -165,7 +170,7 @@ struct PEImage {
         }
     }
 
-    private mutating func readExports() throws {
+    private mutating func readExports(dependency: Bool) throws {
         guard let range = directories[0], range.count >= 40 else { throw HostError("missing DLL exports") }
         let table = range.lowerBound
         let functions = try image.number(table + 20)
@@ -176,7 +181,7 @@ struct PEImage {
         guard count <= 65536 else { throw HostError("too many PE exports") }
         for i in 0 ..< count {
             let name = try image.symbol(image.number(names + i * 4))
-            if !["request", "load", "loadu", "unload"].contains(name) {
+            if !dependency, !["request", "load", "loadu", "unload"].contains(name) {
                 continue
             }
             let ordinal = try image.number(ordinals + i * 2, 2)
@@ -188,7 +193,7 @@ struct PEImage {
             try checkCode(rva)
             exports[name] = base + rva
         }
-        guard exports["request"] != nil else { throw HostError("missing DLL request export") }
+        guard dependency || exports["request"] != nil else { throw HostError("missing DLL request export") }
     }
 
     mutating func bind(_ thunk: (String, String) throws -> Word) throws {
@@ -232,7 +237,7 @@ struct PEImage {
         throw HostError("unterminated PE imports")
     }
 
-    private mutating func readTLS(_ range: Range<Word>) throws {
+    private mutating func readTLS(_ range: Range<Word>, indexValue: Word) throws {
         let t = range.lowerBound
         guard range.count >= word * 4 + 8 else { throw HostError("invalid PE TLS directory") }
         let start = try image.number(t, word)
@@ -249,7 +254,7 @@ struct PEImage {
         block.append(Data(count: Int(zero)))
         template = block.isEmpty ? Data([0]) : block
         let slot = try image.checked(index - base, 4)
-        image.resetBytes(in: slot)
+        image.replaceSubrange(slot, with: bytes(indexValue, 4))
         if list == 0 {
             return
         }

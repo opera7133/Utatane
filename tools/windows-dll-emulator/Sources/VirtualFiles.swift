@@ -25,6 +25,7 @@ final class VirtualFiles {
         let file: File
         var position = 0
         var streamError = false
+        var streamEOF = false
         let append: Bool
         let writable: Bool
         init(_ file: File, append: Bool, writable: Bool) {
@@ -36,6 +37,7 @@ final class VirtualFiles {
 
     var entries: [String: File] = [:]
     // Names only, for diagnosing refused loads. DLL bytes stay outside guest I/O.
+    private(set) var excludedDLLs: Set<String> = []
     private(set) var siblingDLLs: Set<String> = []
     private(set) var resources: [String: File] = [:]
     private(set) var folders: Set<String> = [""]
@@ -190,6 +192,7 @@ final class VirtualFiles {
                 }
                 guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
                 if key.hasSuffix(".dll") {
+                    excludedDLLs.insert(key)
                     if prefix.isEmpty, key != primary {
                         siblingDLLs.insert(key)
                     }
