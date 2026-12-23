@@ -6,12 +6,14 @@ SSP向けの構成・辞書・電文はそのまま使えます。Utatane専用�
 
 | 項目 | Utataneでの扱い |
 | --- | --- |
-| 既知の辞書型SHIORI（YAYA、里々、華和梨、美坂など） | Windows DLLを同梱したままでも、導入済みのmacOS用モジュールで辞書を実行できる場合があります。YAYA 5・6、里々、華和梨は付属のWindows版も同梱ホストで起動・会話できる場合があり、macOS用モジュール導入済みでも「SHIORI読み込み診断」からゴーストごとにWindows版を選べます。対応範囲は[Native SHIORI / SAORI](../Support/Native-SHIORI.md)へ |
+| 既知の辞書型SHIORI（YAYA、里々、華和梨、美坂など） | Windows DLLを同梱したままでも、導入済みのmacOS用モジュールで辞書を実行できる場合があります。YAYA 5・6、里々、華和梨は付属のWindows版も同梱ホストで起動・会話できる場合があり、macOS用モジュール導入済みでも「SHIORI読み込み診断」からゴーストごとにWindows版を選べます（手動で栞を指定している場合と、`shiori.macos`指定がある場合は選べません）。対応範囲は[Native SHIORI / SAORI](../Support/Native-SHIORI.md)へ |
 | 独自SHIORI／SAORI | macOS用dylib（標準ABI）か、SHIORIはSHIOLINK外部プロセスで追加します。`shiori.macos`でWindows版と併記できます（[SHIORI開発ガイド](SHIORI-Development.md)） |
-| Windows DLL／EXE、COM、レジストリ、HWND依存 | そのままでは動きません。一部のWindows版SHIORI・SAORIは、利用者が起動時に許可すると同梱ホストで実行できますが、互換性の保証ではありません。32ビット版KAGARIなどでは同じフォルダの`lua54.dll`と一部のLua拡張DLLも一緒に許可できます。独自の依存DLLやWindows固有機能を使うものは起動できないことがあります。設定済みWineで起動できる場合もあります |
+| Windows DLL／EXE、COM、レジストリ、HWND依存 | そのままでは動きません。一部のWindows版SHIORI・SAORIは、利用者が起動時に許可すると同梱ホストで実行できますが、互換性の保証ではありません。32ビット版KAGARIなどでは同じフォルダの`lua54.dll`と一部のLua拡張DLLも一緒に許可できます。これらはSAORIではなく、栞・プラグイン本体と一緒に許可する依存DLLとして扱います。Windows版プラグイン（PLUGIN/2.0）の一部は「プラグイン」メニューで許可すると同梱ホストで動きます（[ネイティブプラグイン](Native-Plugins.md)）。独自の依存DLLやWindows固有機能を使うものは起動できないことがあります。設定済みWineで起動できる場合もあります |
 | ファイル名の大文字小文字 | 配布先のファイルシステムによって問題になることがあります。`descript.txt`の指定と実ファイル名を一致させてください |
 | 状態ファイル | 内蔵実装は元のゴーストを変更しないため、可変状態をApplication Support側へ分離して保存するものがあります。新規インストール時と継続利用時で分けて確認してください |
 | Utatane独自の追加 | 音声EQ／スペクトラム、祝日通知、共通モジュールの依存宣言（下記） |
+
+同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。ハッシュ照合は許可画面に表示されたDLLのみで、辞書・スクリプトは対象外です。許可は設定の「SHIORI」で取り消せます。
 
 「Windows版を残しつつUtataneにも対応する」なら、配布物を分ける前に同じ辞書・設定を両方で使えるか試すのが近道です。SSPと応答を変える場合も、実際に異なる項目だけに限定してください。OS判定、HWND、プロセス操作などは互換値や未対応値になることがあります。
 

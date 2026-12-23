@@ -73,7 +73,7 @@
     "what-is-ukagaka": "そもそも伺かって何？",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "デスクトップにキャラクターを立たせ、会話や反応を楽しむ仕組みと文化です。本体アプリを「ベースウェア」、キャラクターと会話データを「ゴースト」、見た目を「シェル」、吹き出しを「バルーン」と呼びます。UtataneはmacOS向けのベースウェアです。",
     "do-i-need-wine": "Wineは必要？",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。対応するWindows版SHIORI・SAORIはゴーストの起動時に、プラグインは「プラグイン」メニューで許可すると同梱ホストで動きます。ほかのDLLや実行ファイルにはWineが必要な場合があります。里珠には別途Perl環境が必要です。",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。対応するWindows版SHIORI・SAORIはゴーストの起動時に、プラグインは「プラグイン」メニューで許可すると同梱ホストで動きます。ほかのDLLや実行ファイルにはWineが必要な場合があります。里珠には別途Perl環境が必要です。同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。ハッシュ照合は許可画面に表示されたDLLのみで、辞書・スクリプトは対象外です。許可は設定の「SHIORI」で取り消せます。",
     "can-i-run-sakura-and-unyuu": "さくらとうにゅうも動く？",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia付属のfirstは、対応版の会話データを読み取る専用の仕組みでWineなしに動作します。ファイルは同梱していないので、正規に入手したものを自分で用意してください。一般のWindows DLLを実行する機能ではありません。",
     "does-it-support-other-languages": "日本語以外でも使える？",
@@ -120,7 +120,7 @@
       [
         "04",
         "ほかのベースウェアと比べる",
-        "<div class=\"guide-table\"><table><thead><tr><th>観点</th><th>SSP</th><th>ninix-kagari</th><th>Utatane</th></tr></thead><tbody><tr><th>主な環境</th><td>Windows</td><td>Linux、Windows</td><td>macOS 14以降</td></tr><tr><th>位置付け</th><td>現在の事実上の基準</td><td>ninix-ayaのフォーク。主要SHIORIを同時にビルド可能</td><td>macOS向け。主要機能を実装中で完全互換ではない</td></tr><tr><th>外部モジュール</th><td>Windows DLLを直接利用</td><td>Linuxでは対応SHIORIのビルドが必要。SAORIは主にninix-saori</td><td>macOS版SHIORI・SAORIは署名付きカタログから導入。対応するWindows版は許可後に同梱ホストで実行。一部はWine経由</td></tr><tr><th>導入・移行</th><td>Windows向け配布</td><td>LinuxではビルドまたはDebianパッケージ</td><td>Macアプリ。展開したSSPフォルダから取り込み可能</td></tr></tbody></table></div><p><a href=\"https://github.com/Tatakinov/ninix-kagari\">ninix-kagari</a>の対応範囲は環境によって異なります。Utataneについては<a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Compatibility.md\">確認済みゴーストと残っている機能</a>に、実際に確認した範囲を記録しています。</p>"
+        "<div class=\"guide-table\"><table><thead><tr><th>観点</th><th>SSP</th><th>ninix-kagari</th><th>Utatane</th></tr></thead><tbody><tr><th>主な環境</th><td>Windows</td><td>Linux、Windows</td><td>macOS 14以降</td></tr><tr><th>位置付け</th><td>現在の事実上の基準</td><td>ninix-ayaのフォーク。主要SHIORIを同時にビルド可能</td><td>macOS向け。主要機能を実装中で完全互換ではない</td></tr><tr><th>外部モジュール</th><td>Windows DLLを直接利用</td><td>Linuxでは対応SHIORIのビルドが必要。SAORIは主にninix-saori</td><td>macOS版SHIORI・SAORIは署名付きカタログから導入。対応するWindows版は許可後に同梱ホストで実行。一部はWine経由</td></tr><tr><th>導入・移行</th><td>Windows向け配布</td><td>LinuxではビルドまたはDebianパッケージ</td><td>Macアプリ。展開したSSPフォルダから取り込み可能</td></tr></tbody></table></div><p><a href=\"https://github.com/Tatakinov/ninix-kagari\">ninix-kagari</a>の対応範囲は環境によって異なります。Utataneについては<a href=\"https://github.com/opera7133/Utatane/blob/main/Docs/Support/Compatibility.md\">互換性の確認</a>に、自分のゴーストが動くか判断する方法をまとめています。</p>"
       ],
       [
         "05",
