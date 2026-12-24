@@ -47,8 +47,7 @@ final class VirtualFiles {
     private var searches: [Word: ArraySlice<String>] = [:]
 
     static func valid(_ name: String) -> Bool {
-        !name.isEmpty && name.utf16.count <= 255 && name != "." && name != ".." &&
-            !name.unicodeScalars.contains(where: { $0.value < 32 || "\\/:*?\"<>|".unicodeScalars.contains($0) })
+        WindowsContentSnapshot.valid(name)
     }
 
     static func path(_ input: String, allowRoot: Bool = false) -> String? {
@@ -148,73 +147,33 @@ final class VirtualFiles {
     }
 
     static func openRoot(_ root: URL) throws -> Int32 {
-        // Foundation preserves the macOS /var alias even for resolved temporary URLs.
-        // Keep O_NOFOLLOW_ANY for every component under the physical directory.
-        let path = root.path
-        let physical = path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private" + path : path
-        let fd = open(physical, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-        guard fd >= 0 else { throw HostError("cannot open SHIORI content directory") }
-        return fd
+        do { return try WindowsContentSnapshot.openRoot(root) }
+        catch let error as WindowsContentSnapshot.Failure { throw HostError(error.message) }
     }
 
-    /// Snapshot only regular files underneath the approved SHIORI directory.
-    /// Directory descriptors pin every ancestor even if names change during the walk.
-    func mount(_ root: Int32, shioriName: String) throws {
-        let primary = shioriName.lowercased()
-        let fd = dup(root)
-        guard fd >= 0 else { throw HostError("cannot duplicate SHIORI directory descriptor") }
-        var remaining = 32 << 20
-        var budget = 4096
-        func walk(_ descriptor: Int32, prefix: String) throws {
-            guard let stream = fdopendir(descriptor) else {
-                close(descriptor)
-                throw HostError("cannot list SHIORI content")
-            }
-            defer { closedir(stream) }
-            while let item = readdir(stream) {
-                let name = withUnsafeBytes(of: item.pointee.d_name) { String(decoding: $0.prefix(Int(item.pointee.d_namlen)), as: UTF8.self) }
-                if name.hasPrefix(".") || !Self.valid(name) {
-                    continue
-                }
-                budget -= 1
-                guard budget >= 0 else { throw HostError("too many SHIORI content entries") }
-                guard let key = Self.path(prefix + name) else { throw HostError("unsupported SHIORI content path") }
-                var info = stat()
-                guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
-                let flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
-                if info.st_mode & S_IFMT == S_IFDIR {
-                    guard folders.insert(key).inserted, resources[key] == nil else { throw HostError("ambiguous SHIORI content path") }
-                    let child = openat(descriptor, name, flags | O_DIRECTORY)
-                    guard child >= 0 else { throw HostError("cannot open SHIORI content subdirectory") }
-                    spelling[key] = name
-                    try walk(child, prefix: key + "\\")
-                    continue
-                }
-                guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
-                if key.hasSuffix(".dll") {
+    func mount(_ root: Int32, shioriName: String, expectedDigest: String? = nil) throws {
+        do {
+            let manifest = try WindowsContentSnapshot.scan(root) { key, name, entry in
+                switch entry {
+                case .dll:
                     excludedDLLs.insert(key)
-                    if prefix.isEmpty, key != primary {
+                    if !key.contains("\\"), key != shioriName.lowercased() {
                         siblingDLLs.insert(key)
                     }
-                    continue
+                case .folder:
+                    spelling[key] = name
+                    folders.insert(key)
+                case let .file(data):
+                    spelling[key] = name
+                    resources[key] = File(data, bundled: true)
                 }
-                guard ![".exe", ".dylib", ".so"].contains(where: key.hasSuffix) else { continue }
-                let file = openat(descriptor, name, flags)
-                guard file >= 0 else { continue }
-                let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
-                defer { try? handle.close() }
-                guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-                      info.st_size >= 0, info.st_size <= 8 << 20 else { continue }
-                guard info.st_size <= remaining else { throw HostError("SHIORI content exceeds 32 MiB") }
-                guard !folders.contains(key), resources[key] == nil else { throw HostError("ambiguous SHIORI content path") }
-                let data = try handle.read(upToCount: Int(info.st_size) + 1) ?? Data()
-                guard data.count == info.st_size else { throw HostError("SHIORI content changed during load") }
-                remaining -= data.count
-                spelling[key] = name
-                resources[key] = File(data, bundled: true)
             }
+            if let expectedDigest, WindowsContentSnapshot.digest(manifest) != expectedDigest {
+                throw HostError("Content SHA-256 changed; approve the new files before retrying")
+            }
+        } catch let error as WindowsContentSnapshot.Failure {
+            throw HostError(error.message)
         }
-        try walk(fd, prefix: "")
     }
 
     func restore(_ data: Data) throws {

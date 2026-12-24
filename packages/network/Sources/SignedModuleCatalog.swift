@@ -128,8 +128,8 @@ public struct SignedModuleCatalogClient: Sendable {
               indexURL.query == nil, indexURL.fragment == nil
         else { throw ModuleCatalogError.invalidEndpoint }
         let signatureURL = indexURL.deletingLastPathComponent().appending(path: "index.sig")
-        let (index, indexResponse) = try await session.data(from: indexURL)
-        let (signature, signatureResponse) = try await session.data(from: signatureURL)
+        let (index, indexResponse) = try await session.data(from: indexURL, delegate: UpdateRedirectPolicy.httpsOnly)
+        let (signature, signatureResponse) = try await session.data(from: signatureURL, delegate: UpdateRedirectPolicy.httpsOnly)
         guard (indexResponse as? HTTPURLResponse)?.statusCode == 200,
               (signatureResponse as? HTTPURLResponse)?.statusCode == 200
         else { throw ModuleCatalogError.invalidResponse }
@@ -191,7 +191,7 @@ public struct SignedModuleCatalogClient: Sendable {
         let manager = FileManager.default
         guard !manager.fileExists(atPath: destination.path) else { throw ModuleCatalogError.destinationExists }
         let url = indexURL.deletingLastPathComponent().appending(path: artifact.path)
-        let (temporary, response) = try await session.download(from: url)
+        let (temporary, response) = try await session.download(from: url, delegate: UpdateRedirectPolicy.httpsOnly)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw ModuleCatalogError.invalidResponse
         }

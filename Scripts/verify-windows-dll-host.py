@@ -34,6 +34,7 @@ def check_sources(resources):
     for directory in ("Sources", "Tests"):
         inputs.extend(path for path in (HOST / directory).rglob("*") if path.suffix in {".swift", ".c", ".h"})
     expected = {path.relative_to(HOST).as_posix(): path for path in inputs}
+    expected["WindowsContentSnapshot.swift"] = ROOT / "packages/shiori/external/windows/Sources/WindowsContentSnapshot.swift"
     expected["LICENSE"] = ROOT / "LICENSE"
     with tarfile.open(resources / "host.tar.gz") as source:
         for name, path in expected.items():

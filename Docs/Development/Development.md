@@ -35,7 +35,9 @@ mise run build
 mise run check
 ```
 
-`mise run check`には、公開しているUKADOC対応表の構文名が本番コードから消えていないことを確認する検査も含まれます。新しく対応済みと記載する構文は`Scripts/check-ukadoc-compatibility.py`の一覧にも追加します。
+`mise run app-test`で、アプリを起動せずにSSTPの振り分け、認証情報の保存先、更新許可と配布設定を検査できます。
+
+`mise run check`には、アプリ層のテストと、公開しているUKADOC対応表の構文名が本番コードから消えていないことを確認する検査も含まれます。新しく対応済みと記載する構文は`Scripts/check-ukadoc-compatibility.py`の一覧にも追加します。
 
 ### テストの方針
 

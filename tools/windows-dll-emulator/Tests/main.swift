@@ -62,7 +62,9 @@ func testContent(_ run: (VirtualFiles) throws -> Void) throws {
     try Data().write(to: master.appending(path: "Side.DLL"))
     try fm.createSymbolicLink(at: master.appending(path: "link.dll"), withDestinationURL: outside)
     try fm.linkItem(at: outside, to: master.appending(path: "hard.dll"))
-    try fs.mount(fd, shioriName: "shiori.dll")
+    let manifest = try WindowsContentSnapshot.manifest(beside: master.appending(path: "SHIORI.dll"))
+    try expect(manifest.keys.sorted() == ["Dic/日本語/End.lua", "Dic/日本語/Start.LUA"])
+    try fs.mount(fd, shioriName: "shiori.dll", expectedDigest: WindowsContentSnapshot.digest(manifest))
     try expect(fs.siblingDLLs == ["side.dll"] && fs.file("side.dll") == nil)
     try expect(fs.resources.count == 2)
     try expect(fs.file("dic\\日本語\\start.lua")?.data == payload)
@@ -596,6 +598,14 @@ func testDirectories(_ input: Data, _ wide: Bool) throws {
         let state = bytes(2, 4) + Data("{}".utf8)
         let packet = bytes(Word(input.count), 4) + input
         try expect(try run(state + packet, hash) == Data(count: 4) + packet + state)
+        let script = path.deletingLastPathComponent().appending(path: "test.dic")
+        try Data("approved".utf8).write(to: script)
+        let manifest = try WindowsContentSnapshot.manifest(beside: path)
+        let flags = ["--content", "--content-sha256", WindowsContentSnapshot.digest(manifest)]
+        try expect(try run(state + packet, hash, extra: flags) == Data(count: 4) + packet + state)
+        try Data("changed".utf8).write(to: script)
+        let stale = try run(state, hash, status: 1, extra: flags)
+        try expect(String(decoding: stale.dropFirst(8), as: UTF8.self).contains("Content SHA-256 changed"))
         try expect(try run(bytes(3, 4) + Data("{}".utf8), hash, status: 1).number(0) == 0xFFFF_FFFF)
         try expect(try run(state, String(repeating: "0", count: 64), status: 1).number(0) == 0xFFFF_FFFF)
         if !vm.wide {

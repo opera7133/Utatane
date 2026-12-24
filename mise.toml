@@ -13,6 +13,11 @@ description = "Build the macOS app"
 depends = ["generate"]
 run = "xcodebuild -project Utatane.xcodeproj -scheme Utatane -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build"
 
+[tasks.app-test]
+description = "Test app routing and settings without launching Utatane"
+depends = ["generate"]
+run = "xcodebuild -project Utatane.xcodeproj -scheme UtataneAppTests -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test"
+
 [tasks.test]
 description = "Run package tests"
 run = "swift test --package-path packages"
@@ -51,6 +56,7 @@ run = "python3 Scripts/test-compatibility-corpus.py"
 [tasks.check]
 description = "Run all local checks"
 depends = ["host-tests", "corpus-test", "localization-check", "ukadoc-compatibility-check", "lint", "test", "build"]
+run = "mise run app-test"
 
 [tasks.build-native-dll-host]
 description = "Build and test the bundled Windows DLL host for this Mac"

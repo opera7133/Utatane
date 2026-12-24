@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 import UtataneCore
 
-/// A user decision is specific to one role, canonical path and exact DLL image.
+/// A user decision is specific to one role, canonical path and the files made available to that image.
 public struct WindowsDLLApproval: Codable, Equatable, Identifiable, Sendable {
     public enum Role: String, Codable, Sendable {
         case shiori = "SHIORI"
@@ -15,6 +15,14 @@ public struct WindowsDLLApproval: Codable, Equatable, Identifiable, Sendable {
     public let role: Role
     public let ghostName: String
     let digest: String
+    /// nil for SAORI and for older grants, which cannot authorize a content mount.
+    let contentManifest: [String: String]?
+
+    public func changedFiles(since previous: WindowsDLLApproval) -> [String] {
+        guard id == previous.id, let contentManifest, let old = previous.contentManifest else { return [] }
+        return Set(old.keys).union(contentManifest.keys).filter { old[$0] != contentManifest[$0] }.sorted()
+    }
+
     let luaDigest: String?
     let luaExtensions: [String: String]?
     public var luaExtensionNames: [String] {
@@ -45,6 +53,12 @@ public struct WindowsDLLApproval: Codable, Equatable, Identifiable, Sendable {
         } else {
             luaDigest = nil
             luaExtensions = nil
+        }
+        if role == .saori {
+            contentManifest = nil
+        } else {
+            guard let manifest = try? WindowsContentSnapshot.manifest(beside: file) else { return nil }
+            contentManifest = manifest
         }
         path = file.path
         self.role = role

@@ -25,13 +25,18 @@ targets:
     platform: macOS
     preBuildScripts:
       - name: Build and embed native SHIORI host
-        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(SRCROOT)/Scripts/build-native-shiori-host.sh"
+          - "$(SRCROOT)/tools/native-shiori-host/main.c"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/utatane-shiori-host"
         script: |
           set -eu
           sh "$SRCROOT/Scripts/build-native-shiori-host.sh" \
             "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/utatane-shiori-host" $ARCHS
       - name: Build and embed Windows DLL host
         inputFiles:
+          - "$(SRCROOT)/packages/shiori/external/windows/Sources/WindowsContentSnapshot.swift"
           - "$(SRCROOT)/tools/windows-dll-emulator/build.sh"
           - "$(SRCROOT)/tools/windows-dll-emulator/test.sh"
           - "$(SRCROOT)/tools/windows-dll-emulator/WindowsDLLHost.entitlements"
@@ -67,10 +72,12 @@ targets:
           set -eu
           "$SRCROOT/tools/windows-dll-emulator/build.sh" --embed "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH" $ARCHS
       - name: Embed optional nicxlive runtime
+        # The library and license paths come from optional environment variables.
+        # With no runtime selected the script exits immediately and produces no files.
         basedOnDependencyAnalysis: false
         script: |
           set -eu
-          "$SRCROOT/scripts/embed-nicxlive-runtime.sh"
+          "$SRCROOT/Scripts/embed-nicxlive-runtime.sh"
     sources:
       - path: apps/Utatane/Sources
       - path: apps/Utatane/Resources
@@ -194,3 +201,32 @@ targets:
         product: UtataneWindowsShiori
     scheme:
       gatherCoverageData: true
+      testTargets:
+        - UtataneAppTests
+
+  # Run the app's routing and settings code without launching a user session.
+  UtataneAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: apps/Utatane/Tests
+      - path: apps/Utatane/Sources/SSTPRequestRouting.swift
+      - path: apps/Utatane/Sources/KeychainPasswordStore.swift
+      - path: apps/Utatane/Sources/HTTPUpdatePermissions.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.utatane.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - package: UtataneKit
+        product: UtataneNetwork
+      - package: UtataneKit
+        product: UtataneSakuraScript
+
+schemes:
+  UtataneAppTests:
+    build:
+      targets:
+        UtataneAppTests: [test]
+    test:
+      targets: [UtataneAppTests]

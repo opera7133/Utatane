@@ -73,7 +73,7 @@
     "what-is-ukagaka": "そもそも伺かって何？",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "デスクトップにキャラクターを立たせ、会話や反応を楽しむ仕組みと文化です。本体アプリを「ベースウェア」、キャラクターと会話データを「ゴースト」、見た目を「シェル」、吹き出しを「バルーン」と呼びます。UtataneはmacOS向けのベースウェアです。",
     "do-i-need-wine": "Wineは必要？",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。対応するWindows版SHIORI・SAORIはゴーストの起動時に、プラグインは「プラグイン」メニューで許可すると同梱ホストで動きます。ほかのDLLや実行ファイルにはWineが必要な場合があります。里珠には別途Perl環境が必要です。同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。ハッシュ照合は許可画面に表示されたDLLのみで、辞書・スクリプトは対象外です。許可は設定の「SHIORI」で取り消せます。",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "対応するmacOS版の栞やSAORIには不要です。対応するWindows版SHIORI・SAORIはゴーストの起動時に、プラグインは「プラグイン」メニューで許可すると同梱ホストで動きます。ほかのDLLや実行ファイルにはWineが必要な場合があります。里珠には別途Perl環境が必要です。同梱ホストは利用者の権限で動き、OSのサンドボックスによる隔離はありません。許可画面に表示されたDLLと、栞・プラグインが取り込む辞書やスクリプトなどの配布ファイルを照合します。許可は設定の「SHIORI」で取り消せます。",
     "can-i-run-sakura-and-unyuu": "さくらとうにゅうも動く？",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia付属のfirstは、対応版の会話データを読み取る専用の仕組みでWineなしに動作します。ファイルは同梱していないので、正規に入手したものを自分で用意してください。一般のWindows DLLを実行する機能ではありません。",
     "does-it-support-other-languages": "日本語以外でも使える？",

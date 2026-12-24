@@ -46,7 +46,7 @@ func send(_ data: Data) throws {
     try FileHandle.standardOutput.write(contentsOf: bytes(Word(data.count), 4) + data)
 }
 
-private func loadVM(_ path: String, digest: String, luaDigest: String?, includeContent: Bool) throws -> VM {
+private func loadVM(_ path: String, digest: String, luaDigest: String?, includeContent: Bool, contentDigest: String?) throws -> VM {
     guard includeContent else { return try VM(approved(path, digest, relativeTo: AT_FDCWD)) }
     let dll = URL(filePath: path)
     let root = try VirtualFiles.openRoot(dll.deletingLastPathComponent())
@@ -54,12 +54,18 @@ private func loadVM(_ path: String, digest: String, luaDigest: String?, includeC
     let data = try approved(dll.lastPathComponent, digest, relativeTo: root)
     let lua = try luaDigest.map { try approved("lua54.dll", $0, relativeTo: root, singleLink: true) }
     let vm = try VM(data, filename: dll.lastPathComponent, lua: lua)
-    try vm.files.mount(root, shioriName: dll.lastPathComponent)
+    try vm.files.mount(root, shioriName: dll.lastPathComponent, expectedDigest: contentDigest)
     return vm
 }
 
 func serve(_ args: [String]) throws {
     var flags = Array(args.dropFirst(3))
+    var contentDigest: String?
+    if flags.count >= 2, flags[flags.count - 2] == "--content-sha256" {
+        contentDigest = flags.removeLast()
+        flags.removeLast()
+        guard flags.contains("--content") else { throw HostError("Missing content directory") }
+    }
     var luaDigest: String?
     if flags.count >= 2, flags[flags.count - 2] == "--lua54" {
         luaDigest = flags.removeLast()
@@ -81,7 +87,7 @@ func serve(_ args: [String]) throws {
     guard args.count >= 3, flags == [] || flags == ["--state"] || flags == ["--content"] || flags == ["--state", "--content"] else {
         throw HostError("the helper requires a DLL path and approved SHA-256")
     }
-    let vm = try loadVM(args[1], digest: args[2], luaDigest: luaDigest, includeContent: flags.contains("--content"))
+    let vm = try loadVM(args[1], digest: args[2], luaDigest: luaDigest, includeContent: flags.contains("--content"), contentDigest: contentDigest)
     if flags.contains("--state") {
         guard let snapshot = try receive() else { throw HostError("missing virtual state") }
         try vm.files.restore(snapshot)

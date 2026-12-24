@@ -419,7 +419,7 @@ final class UtataneSettingsStore: ObservableObject {
     }
 
     @Published var mailPassword: String {
-        didSet { MailPasswordStore.save(mailPassword, account: "default") }
+        didSet { KeychainPasswordStore.mail.save(mailPassword, account: "default") }
     }
 
     @Published var startupBehavior: StartupBehavior {
@@ -590,7 +590,7 @@ final class UtataneSettingsStore: ObservableObject {
     }
 
     @Published var aiAPIKey: String {
-        didSet { AIAPIKeyStore.save(aiAPIKey) }
+        didSet { KeychainPasswordStore.ai.save(aiAPIKey) }
     }
 
     @Published var realtimeProvider: RealtimeProviderKind {
@@ -629,22 +629,22 @@ final class UtataneSettingsStore: ObservableObject {
     func setRealtimeAPIKey(_ value: String) {
         guard let realtimeKeyAccount else { return }
         realtimeAPIKey = value
-        AIAPIKeyStore.save(value, account: realtimeKeyAccount)
+        KeychainPasswordStore.ai.save(value, account: realtimeKeyAccount)
     }
 
     private func reloadRealtimeAPIKey(migrateLegacyKey: Bool = false) {
         let account = realtimeEndpoint.map { "realtime:\(RealtimeCallRequestBuilder.callsURL(baseURL: $0).absoluteString)" }
         guard account != realtimeKeyAccount || migrateLegacyKey else { return }
         realtimeKeyAccount = account
-        realtimeAPIKey = account.map { AIAPIKeyStore.load(account: $0) } ?? ""
+        realtimeAPIKey = account.map { KeychainPasswordStore.ai.load(account: $0) } ?? ""
         guard migrateLegacyKey, !defaults.bool(forKey: Key.realtimeKeyMigrated) else { return }
         if defaults.string(forKey: Key.realtimeLegacyKeyAccount) == nil {
             defaults.set(account ?? "", forKey: Key.realtimeLegacyKeyAccount)
         }
         if let account, account == defaults.string(forKey: Key.realtimeLegacyKeyAccount), realtimeAPIKey.isEmpty {
-            let legacyKey = AIAPIKeyStore.load(account: "realtime")
+            let legacyKey = KeychainPasswordStore.ai.load(account: "realtime")
             if !legacyKey.isEmpty {
-                guard AIAPIKeyStore.save(legacyKey, account: account) else {
+                guard KeychainPasswordStore.ai.save(legacyKey, account: account) else {
                     // Preserve the current session's access if Keychain rejects the copy.
                     realtimeAPIKey = legacyKey
                     return
@@ -691,7 +691,7 @@ final class UtataneSettingsStore: ObservableObject {
         mailPort = Self.positiveValue(defaults.integer(forKey: Key.mailPort), fallback: 995)
         mailUser = defaults.string(forKey: Key.mailUser) ?? ""
         mailUsesTLS = defaults.object(forKey: Key.mailUsesTLS) as? Bool ?? true
-        mailPassword = MailPasswordStore.load(account: "default")
+        mailPassword = KeychainPasswordStore.mail.load(account: "default")
         startupBehavior = StartupBehavior(
             rawValue: defaults.string(forKey: Key.startupBehavior) ?? ""
         ) ?? .restore
@@ -773,7 +773,7 @@ final class UtataneSettingsStore: ObservableObject {
         aiProvider = AIProviderKind(rawValue: defaults.string(forKey: Key.aiProvider) ?? "") ?? .openAICompatible
         aiModel = defaults.string(forKey: Key.aiModel) ?? "llama3.2"
         aiBaseURL = defaults.string(forKey: Key.aiBaseURL) ?? ""
-        aiAPIKey = AIAPIKeyStore.load()
+        aiAPIKey = KeychainPasswordStore.ai.load()
         let savedRealtimeProvider = RealtimeProviderKind(
             rawValue: defaults.string(forKey: Key.realtimeProvider) ?? ""
         ) ?? .openAI
@@ -1344,6 +1344,7 @@ struct UtataneSettingsView: View {
                                 Text("30日ごと").tag(30)
                             }
                             .disabled(!settings.automaticContentUpdate)
+                            HTTPUpdatePermissionList()
                             Text("homeurlが設定されたゴーストとバルーンが対象。手動更新は右クリックメニューから実行できる。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

@@ -8,7 +8,10 @@ on:
       - "**/README.md"
       - "CHANGELOG.md"
       - "LICENSE"
-      - "Docs/**"
+      - "Docs/Guide/**"
+      - "Docs/Creators/**"
+      - "Docs/Support/**"
+      - "Docs/Development/**"
       - "Internal-Docs/**"
       - "References/**"
       - "website/**"
@@ -19,7 +22,10 @@ on:
       - "**/README.md"
       - "CHANGELOG.md"
       - "LICENSE"
-      - "Docs/**"
+      - "Docs/Guide/**"
+      - "Docs/Creators/**"
+      - "Docs/Support/**"
+      - "Docs/Development/**"
       - "Internal-Docs/**"
       - "References/**"
       - "website/**"
@@ -43,11 +49,27 @@ jobs:
   test:
     if: github.event_name != 'workflow_dispatch' || !inputs.check_signing
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Check formatting, translations and UKADOC compatibility
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          brew install mise
+          mise install
+          mise run lint
+          mise run localization-check
+          mise run ukadoc-compatibility-check
+
+      - name: Test app routing and settings
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run app-test
 
       - name: Build and test native DLL host with synthetic PE32 and PE32+ images
         run: tools/windows-dll-emulator/build.sh
@@ -83,6 +105,7 @@ jobs:
   build:
     if: github.event_name != 'workflow_dispatch' || !inputs.check_signing
     runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -90,7 +113,11 @@ jobs:
           submodules: recursive
 
       - name: Install Xcode project generator
-        run: brew install xcodegen
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          brew install mise
+          mise install xcodegen
 
       - name: Install Windows host build tool
         if: startsWith(github.ref, 'refs/tags/v')
@@ -108,7 +135,9 @@ jobs:
           echo "UTATANE_BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: mise run generate
 
       - name: Build debug app
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -220,6 +249,7 @@ jobs:
   nicxlive:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -259,6 +289,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, nicxlive]
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7

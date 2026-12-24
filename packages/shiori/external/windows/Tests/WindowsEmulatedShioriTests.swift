@@ -171,7 +171,7 @@ struct WindowsEmulatedShioriTests {
         let config = try settings(saved.encoded())
         #expect(config.isConfiguredShiori(dll, masterDirectory: master))
         #expect(!config.isConfiguredPlugin(dll, directory: master))
-        var legacy = try #require(try JSONSerialization.jsonObject(with: saved.encoded()) as? [[String: String]])
+        var legacy = try #require(try JSONSerialization.jsonObject(with: saved.encoded()) as? [[String: Any]])
         legacy[0]["luaDigest"] = nil
         let old = try settings(JSONSerialization.data(withJSONObject: legacy))
         #expect(!old.isConfiguredShiori(dll, masterDirectory: master))
@@ -201,6 +201,58 @@ struct WindowsEmulatedShioriTests {
         #expect(try settings(saved.encoded()).isConfiguredShiori(dll, masterDirectory: master))
         try fm.removeItem(at: runtime)
         #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+    }
+
+    @Test func `content approvals cover dictionary changes and preserve private saves`() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        let master = root.appending(path: "master")
+        try fm.createDirectory(at: master.appending(path: "dic"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let dll = master.appending(path: "unknown.dll")
+        try requestImage().write(to: dll)
+        let dictionary = master.appending(path: "dic/main.dic")
+        try Data("talk".utf8).write(to: dictionary)
+        func grant(_ role: WindowsDLLApproval.Role) throws -> WindowsDLLApproval {
+            try #require(WindowsDLLApproval(dll: dll, master: master, role: role, ghostName: "Test"))
+        }
+        let original = try grant(.shiori)
+        var saved = WindowsDLLApprovals(data: Data())
+        try saved.allow([original, grant(.plugin), grant(.saori)])
+        func settings(_ data: Data) throws -> WindowsEmulatedDLLSettings {
+            try #require(WindowsEmulatedDLLSettings(bundledHelper: URL(filePath: "/usr/bin/true"), approvals: WindowsDLLApprovals(data: data)))
+        }
+        let config = try settings(saved.encoded())
+        var legacy = try #require(try JSONSerialization.jsonObject(with: saved.encoded()) as? [[String: Any]])
+        for index in legacy.indices {
+            legacy[index]["contentManifest"] = nil
+        }
+        let old = try settings(JSONSerialization.data(withJSONObject: legacy))
+        #expect(!old.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(old.hasSavedShioriApproval(for: dll))
+        #expect(!old.hasSavedShioriApproval(for: master.appending(path: "different.dll")))
+        #expect(!old.isConfiguredPlugin(dll, directory: master))
+        #expect(old.approvesSaori(dll))
+        try Data("save".utf8).write(to: root.appending(path: "state.json"))
+        try Data().write(to: master.appending(path: ".DS_Store"))
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(config.isConfiguredPlugin(dll, directory: master))
+        try Data("edit".utf8).write(to: dictionary)
+        #expect(config.hasSavedShioriApproval(for: dll))
+        #expect(!config.isConfiguredShiori(dll, masterDirectory: master))
+        #expect(!config.isConfiguredPlugin(dll, directory: master))
+        #expect(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8") == nil)
+        #expect(try config.openApprovedPlugin(dll, directory: master, stateDirectory: root) == nil)
+        #expect(config.approvesSaori(dll))
+        let changed = try grant(.shiori)
+        #expect(changed.changedFiles(since: original) == ["dic/main.dic"])
+        saved.allow([changed])
+        let refreshed = try settings(saved.encoded())
+        #expect(refreshed.isConfiguredShiori(dll, masterDirectory: master))
+        try Data().write(to: master.appending(path: "index.lua"))
+        #expect(!refreshed.isConfiguredShiori(dll, masterDirectory: master))
+        try fm.removeItem(at: dictionary)
+        #expect(try grant(.shiori).changedFiles(since: changed) == ["dic/main.dic", "index.lua"])
     }
 
     @Test func `bundled host permission follows role path and bytes and can be revoked`() throws {
@@ -375,11 +427,6 @@ struct WindowsEmulatedShioriTests {
         let dll = master.appending(path: yaya ? "renamed.dll" : source.lastPathComponent)
         try FileManager.default.copyItem(at: source, to: dll)
         let helper = try URL(filePath: #require(environment["UTATANE_WINDOWS_DLL_NATIVE_HOST"]))
-        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: engine))
-        var approvals = WindowsDLLApprovals(data: Data())
-        approvals.allow([grant])
-        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: approvals))
-        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
         func put(_ name: String, _ text: String) throws {
             let data = try #require(text.data(using: yaya ? .utf8 : .shiftJIS))
             try data.write(to: master.appending(path: name))
@@ -400,6 +447,11 @@ struct WindowsEmulatedShioriTests {
             try put("kawari.ini", "dict : events.txt\r\n")
             try put("events.txt", "event.OnBoot : \\0起動\\e\r\nevent.OnMouseDoubleClick : \\0会話\\e\r\n")
         }
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: engine))
+        var approvals = WindowsDLLApprovals(data: Data())
+        approvals.allow([grant])
+        let config = try #require(WindowsEmulatedDLLSettings(bundledHelper: helper, approvals: approvals))
+        #expect(config.isConfiguredShiori(dll, masterDirectory: master))
         for pass in 0 ... 1 {
             let session = try #require(try config.openApprovedShiori(dll, masterDirectory: master, charset: "UTF-8", stateDirectory: state))
             for (index, event) in events.enumerated() {
@@ -503,7 +555,7 @@ struct WindowsEmulatedShioriTests {
     func `aosora directly requests an independently approved SSU`() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let (master, dll, helper, grant) = try prepareDemo(in: root)
+        let (master, dll, helper, _) = try prepareDemo(in: root)
         let ssu = master.appending(path: "saori/test.dll")
         try FileManager.default.createDirectory(at: ssu.deletingLastPathComponent(), withIntermediateDirectories: true)
         let source = try URL(filePath: #require(environment["UTATANE_EMULATED_SAORI_TEST_DLL"]))
@@ -520,6 +572,7 @@ struct WindowsEmulatedShioriTests {
 
         """
         try (Data(contentsOf: script) + Data(probe.utf8)).write(to: script, options: .atomic)
+        let grant = try #require(WindowsDLLApproval(dll: dll, master: master, role: .shiori, ghostName: "Demo"))
         func open(_ grants: [WindowsDLLApproval]) throws -> WindowsEmulatedShiori {
             var approvals = WindowsDLLApprovals(data: Data())
             approvals.allow(grants)

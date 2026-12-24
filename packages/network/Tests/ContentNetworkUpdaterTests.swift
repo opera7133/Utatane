@@ -271,7 +271,7 @@ private actor UpdateFetchRecorder {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
         throw NetworkFetchError.unsuccessfulStatus(404)
-    }
+    } approveHTTP: { $0 == "http://example.test:80" }
     do {
         _ = try await updater.update(
             rootDirectory: FileManager.default.temporaryDirectory,
@@ -282,4 +282,38 @@ private actor UpdateFetchRecorder {
         #expect(path == "updates2.dau")
         #expect(!detail.isEmpty)
     }
+}
+
+@Test func `http approval precedes every update operation`() async throws {
+    let target = try ContentUpdateTarget(kind: .ghost, name: "test", rootDirectory: FileManager.default.temporaryDirectory,
+                                         homeURL: #require(URL(string: "http://example.test:8080/ghost/")))
+    let job = ContentUpdateJob(updater: ContentNetworkUpdater(fetch: { _ in
+        Issue.record("A refused origin must never be contacted")
+        return Data()
+    }))
+    for operation in [ContentUpdateOperation.check, .update, .repair] {
+        await #expect(throws: ContentNetworkUpdateError.httpNotApproved) {
+            try await job.run(target: target, operation: operation)
+        }
+    }
+    let batch = try await ContentUpdateBatchJob(job: job).run(targets: [target], operation: .update)
+    #expect(batch.failedCount == 1)
+    #expect(batch.items.first?.attempts == 1)
+}
+
+@Test func `update redirects respect transport and origin`() throws {
+    let source = try #require(URL(string: "http://EXAMPLE.test/ghost/"))
+    let same = try #require(URL(string: "http://example.test:80/manifest"))
+    let other = try #require(URL(string: "http://other.test/"))
+    let port = try #require(URL(string: "http://example.test:8080/"))
+    let secure = try #require(URL(string: "https://example.test/"))
+    #expect(UpdateRedirectPolicy.httpOrigin(source) == "http://example.test:80")
+    #expect(UpdateRedirectPolicy.content.allows(from: source, to: same))
+    #expect(UpdateRedirectPolicy.content.allows(from: source, to: secure))
+    #expect(!UpdateRedirectPolicy.content.allows(from: source, to: other))
+    #expect(!UpdateRedirectPolicy.content.allows(from: source, to: port))
+    #expect(!UpdateRedirectPolicy.content.allows(from: secure, to: same))
+    #expect(!UpdateRedirectPolicy.httpsOnly.allows(from: source, to: same))
+    #expect(!UpdateRedirectPolicy.httpsOnly.allows(from: secure, to: source))
+    #expect(UpdateRedirectPolicy.httpsOnly.allows(from: secure, to: secure))
 }

@@ -7,6 +7,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         let digest: String
         let luaDigest: String?
         let modules: [String: String]
+        let contentManifest: [String: String]?
     }
 
     private let helper: URL
@@ -24,7 +25,11 @@ public struct WindowsEmulatedDLLSettings: Sendable {
             entry.previousDigest.map { (entry.path, $0) }
         }, uniquingKeysWith: { _, latest in latest })
         func grants(_ role: WindowsDLLApproval.Role) -> [String: Approval] {
-            Dictionary(approvals.entries.filter { $0.role == role }.map { ($0.path, Approval(digest: $0.digest, luaDigest: $0.luaDigest, modules: $0.luaExtensions ?? [:])) }, uniquingKeysWith: { _, latest in latest })
+            Dictionary(approvals.entries.filter { $0.role == role }.map { entry in
+                let grant = Approval(digest: entry.digest, luaDigest: entry.luaDigest,
+                                     modules: entry.luaExtensions ?? [:], contentManifest: entry.contentManifest)
+                return (entry.path, grant)
+            }, uniquingKeysWith: { _, latest in latest })
         }
         shiori = grants(.shiori)
         plugins = grants(.plugin)
@@ -55,7 +60,7 @@ public struct WindowsEmulatedDLLSettings: Sendable {
         guard let data = try? handle.read(upToCount: 65537), data.count <= 65536,
               let approvals = try? JSONDecoder().decode([String: String].self, from: data)
         else { return nil }
-        return approvals.mapValues { Approval(digest: $0, luaDigest: nil, modules: [:]) }
+        return approvals.mapValues { Approval(digest: $0, luaDigest: nil, modules: [:], contentManifest: nil) }
     }
 
     public func approvesSaori(_ dll: URL) -> Bool {
@@ -83,7 +88,16 @@ public struct WindowsEmulatedDLLSettings: Sendable {
               canonical.path.hasPrefix(directory.resolvingSymlinksInPath().path + "/"),
               let approval = approvals[canonical.path],
               !usesSavedApprovals || WindowsDLLApproval.matchesContent(canonical, digest: approval.digest, luaDigest: approval.luaDigest, modules: approval.modules) else { return nil }
+        if usesSavedApprovals {
+            guard let manifest = approval.contentManifest,
+                  (try? WindowsContentSnapshot.manifest(beside: canonical)) == manifest else { return nil }
+        }
         return canonical
+    }
+
+    /// Presence records a user choice, even when the files now require reapproval.
+    public func hasSavedShioriApproval(for dll: URL) -> Bool {
+        usesSavedApprovals && shiori[dll.resolvingSymlinksInPath().path] != nil
     }
 
     /// For the module picker only. The child still hashes the bytes it actually loads.
@@ -142,7 +156,12 @@ public struct WindowsEmulatedDLLSettings: Sendable {
             }
         }
         guard grants.count <= 8 else { throw WindowsEmulatedDLLError.helper("SAORI approval limit exceeded") }
-        return try WindowsEmulatedDLLTransport(helper: helper, dll: canonical, digest: digest, luaDigest: includeContent ? approval.luaDigest : nil, modules: includeContent ? approval.modules : [:], state: state, includeContent: includeContent, grants: grants, diagnostics: usesSavedApprovals && role == .shiori)
+        return try WindowsEmulatedDLLTransport(
+            helper: helper, dll: canonical, digest: digest,
+            luaDigest: includeContent ? approval.luaDigest : nil, modules: includeContent ? approval.modules : [:],
+            state: state, includeContent: includeContent, contentDigest: approval.contentManifest.map(WindowsContentSnapshot.digest),
+            grants: grants, diagnostics: usesSavedApprovals && role == .shiori
+        )
     }
 }
 
@@ -213,7 +232,7 @@ package final class WindowsEmulatedDLLTransport: @unchecked Sendable {
     private let state: WindowsShioriState?
     let initial: WindowsShioriState.Snapshot?
 
-    fileprivate init(helper: URL, dll: URL, digest: String, luaDigest: String?, modules: [String: String], state: WindowsShioriState?, includeContent: Bool, grants: [String: String], diagnostics: Bool) throws {
+    fileprivate init(helper: URL, dll: URL, digest: String, luaDigest: String?, modules: [String: String], state: WindowsShioriState?, includeContent: Bool, contentDigest: String?, grants: [String: String], diagnostics: Bool) throws {
         self.state = state
         initial = try state?.load()
         let requests = Pipe(), replies = Pipe()
@@ -238,6 +257,9 @@ package final class WindowsEmulatedDLLTransport: @unchecked Sendable {
         }
         if let luaDigest {
             arguments += ["--lua54", luaDigest]
+        }
+        if let contentDigest {
+            arguments += ["--content-sha256", contentDigest]
         }
         process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin"]

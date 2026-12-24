@@ -73,7 +73,7 @@
     "what-is-ukagaka": "伺か是什么？",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "伺か是一种让角色常驻桌面，并欣赏其对话与反应的系统和文化。本体应用称为「baseware」，角色及对话数据称为「ghost」，外观称为「shell」，对话窗口称为「balloon」。Utatane 是面向 macOS 的 baseware。",
     "do-i-need-wine": "需要 Wine 吗？",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "受支持的 macOS 模块无需 Wine。对于受支持的 Windows 版 DLL，可在角色启动时授权运行 SHIORI 和 SAORI，在“插件”菜单中授权运行插件。内置主机即可运行这些 DLL。其他 DLL 或可执行文件可能需要 Wine。里珠还需要单独安装 Perl。内置主机以你的用户权限运行，没有操作系统沙盒隔离。仅校验授权画面中显示的 DLL 的哈希值，词典和脚本不在校验范围内。授权可在设置的“SHIORI”中撤销。",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "受支持的 macOS 模块无需 Wine。对于受支持的 Windows 版 DLL，可在角色启动时授权运行 SHIORI 和 SAORI，在“插件”菜单中授权运行插件。内置主机即可运行这些 DLL。其他 DLL 或可执行文件可能需要 Wine。里珠还需要单独安装 Perl。内置主机以你的用户权限运行，没有操作系统沙盒隔离。校验授权画面中列出的 DLL，以及主机为 SHIORI 和插件加载的词典、脚本等分发文件。授权可在设置的“SHIORI”中撤销。",
     "can-i-run-sakura-and-unyuu": "可以运行さくら和うにゅう吗？",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia 附带的 first 通过专用机制读取受支持版本的对话数据，无需 Wine。Utatane 不附带这些文件，请自行通过正规渠道获取。这不是通用的 Windows DLL 执行功能。",
     "does-it-support-other-languages": "支持日语以外的语言吗？",

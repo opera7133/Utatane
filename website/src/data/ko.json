@@ -73,7 +73,7 @@
     "what-is-ukagaka": "우카가카가 뭔가요?",
     "ukagaka-is-a-system-and-culture-for-keeping-characters-on-your-de": "우카가카는 데스크톱에 캐릭터를 두고 대화와 반응을 즐기는 시스템이자 문화예요. 본체 앱을 ‘베이스웨어’, 캐릭터와 대화 데이터를 ‘고스트’, 겉모습을 ‘셸’, 대화 창을 ‘벌룬’이라고 불러요. Utatane는 macOS용 베이스웨어예요.",
     "do-i-need-wine": "Wine이 필요한가요?",
-    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "지원되는 macOS용 모듈에는 Wine이 필요 없어요. 지원되는 Windows용 SHIORI와 SAORI는 고스트를 시작할 때, 플러그인은 플러그인 메뉴에서 허용하면 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요. Rishu에는 별도의 Perl 환경이 필요해요. 내장 호스트는 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않아요. 해시 검사는 허용 화면에 표시된 DLL에만 적용되고 사전과 스크립트는 제외돼요. 허용은 설정의 “SHIORI”에서 취소할 수 있어요.",
+    "supported-yaya-aya-kagari-shiolink-miyojs-etc-satori-kawari-misak": "지원되는 macOS용 모듈에는 Wine이 필요 없어요. 지원되는 Windows용 SHIORI와 SAORI는 고스트를 시작할 때, 플러그인은 플러그인 메뉴에서 허용하면 내장 호스트에서 실행돼요. 다른 DLL이나 실행 파일에는 Wine이 필요할 수 있어요. Rishu에는 별도의 Perl 환경이 필요해요. 내장 호스트는 사용자 권한으로 실행되며 OS 샌드박스로 격리되지 않아요. 허용 화면에 표시된 DLL과 호스트가 SHIORI 및 플러그인용으로 불러오는 사전, 스크립트 등의 배포 파일을 검사해요. 허용은 설정의 “SHIORI”에서 취소할 수 있어요.",
     "can-i-run-sakura-and-unyuu": "사쿠라와 우뉴도 실행되나요?",
     "the-supported-version-of-materia-s-first-can-run-without-wine-thr": "Materia에 포함된 first는 지원 버전의 대화 데이터를 읽는 전용 방식으로 Wine 없이 작동해요. 파일은 포함되어 있지 않으니 정당하게 입수한 파일을 직접 준비해 주세요. 일반적인 Windows DLL 실행 기능은 아니에요.",
     "does-it-support-other-languages": "일본어 외의 언어도 지원하나요?",

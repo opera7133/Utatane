@@ -1,17 +1,24 @@
 import Foundation
 import Security
 
-enum AIAPIKeyStore {
-    private static let service = "dev.utatane.app.ai-provider"
+struct KeychainPasswordStore: Sendable {
+    static let ai = Self(service: "dev.utatane.app.ai-provider")
+    static let mail = Self(service: "dev.utatane.app.mail")
 
-    static func load(account: String = "default") -> String {
-        let query: [String: Any] = [
+    let service: String
+
+    func key(account: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
+            kSecAttrAccount as String: account
         ]
+    }
+
+    func load(account: String = "default") -> String {
+        var query = key(account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data
@@ -20,12 +27,8 @@ enum AIAPIKeyStore {
     }
 
     @discardableResult
-    static func save(_ value: String, account: String = "default") -> Bool {
-        let key: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
+    func save(_ value: String, account: String = "default") -> Bool {
+        let key = key(account: account)
         if value.isEmpty {
             let status = SecItemDelete(key as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound

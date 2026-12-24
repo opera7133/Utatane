@@ -69,6 +69,7 @@ public enum ContentUpdateProgress: Sendable, Equatable {
 
 public enum ContentNetworkUpdateError: LocalizedError, Equatable, Sendable {
     case invalidHomeURL
+    case httpNotApproved
     case missingManifest
     case invalidManifestLine(String)
     case unsafePath(String)
@@ -80,6 +81,7 @@ public enum ContentNetworkUpdateError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
+        case .httpNotApproved: "HTTP更新の配布元が未許可です"
         case .invalidHomeURL: "更新URLが不正"
         case .missingManifest: "updates2.dauまたはupdates.txtを取得できない"
         case let .invalidManifestLine(line): "更新定義が不正: \(line)"
@@ -131,15 +133,18 @@ public struct ContentNetworkUpdater: Sendable {
     private let maximumFileCount: Int
     private let maximumTotalBytes: Int
     private let fetch: Fetch
+    private let approveHTTP: @MainActor @Sendable (String) -> Bool
 
     public init(
         maximumFileCount: Int = 20000,
         maximumTotalBytes: Int = 1024 * 1024 * 1024,
-        fetch: @escaping Fetch = { try await NetworkFetchClient(maximumBytes: 512 * 1024 * 1024).fetch($0) }
+        fetch: Fetch? = nil,
+        approveHTTP: @escaping @MainActor @Sendable (String) -> Bool = { _ in false }
     ) {
         self.maximumFileCount = maximumFileCount
         self.maximumTotalBytes = maximumTotalBytes
-        self.fetch = fetch
+        self.fetch = fetch ?? { try await NetworkFetchClient(maximumBytes: 512 * 1024 * 1024).fetch($0, delegate: UpdateRedirectPolicy.content) }
+        self.approveHTTP = approveHTTP
     }
 
     public func update(
@@ -148,9 +153,6 @@ public struct ContentNetworkUpdater: Sendable {
         progress: Progress? = nil
     ) async throws -> ContentUpdateResult {
         try Task.checkCancellation()
-        guard let scheme = homeURL.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
-            throw ContentNetworkUpdateError.invalidHomeURL
-        }
         let (manifestURL, manifestData) = try await fetchManifest(homeURL: homeURL)
         try Task.checkCancellation()
         let entries = try Self.parseManifest(manifestData)
@@ -285,9 +287,6 @@ public struct ContentNetworkUpdater: Sendable {
     /// Fetches and compares the update manifest without downloading or changing content files.
     public func check(rootDirectory: URL, homeURL: URL) async throws -> ContentUpdateResult {
         try Task.checkCancellation()
-        guard let scheme = homeURL.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
-            throw ContentNetworkUpdateError.invalidHomeURL
-        }
         let (_, manifestData) = try await fetchManifest(homeURL: homeURL)
         try Task.checkCancellation()
         let entries = try Self.parseManifest(manifestData)
@@ -387,6 +386,11 @@ public struct ContentNetworkUpdater: Sendable {
     }
 
     private func fetchManifest(homeURL: URL) async throws -> (URL, Data) {
+        if homeURL.scheme?.lowercased() != "https" {
+            guard let origin = UpdateRedirectPolicy.httpOrigin(homeURL) else { throw ContentNetworkUpdateError.invalidHomeURL }
+            guard await approveHTTP(origin) else { throw ContentNetworkUpdateError.httpNotApproved }
+            try Task.checkCancellation()
+        }
         var failure: ContentNetworkUpdateError?
         for name in ["updates2.dau", "updates.txt"] {
             let url = homeURL.appending(path: name)

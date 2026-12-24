@@ -1335,31 +1335,31 @@
         }
       }
     },
-    "DLLのみハッシュ照合し、変更時に再確認します。\n辞書・スクリプトは照合対象外です。" : {
+    "DLLと、栞・プラグインが取り込む辞書やスクリプトなどの配布ファイルを照合し、変更時に再確認します。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only DLLs are hash-checked. Changes require your approval again. Dictionaries and scripts are excluded."
+            "value" : "Changes to DLLs or files loaded for SHIORI and plugins, including dictionaries and scripts, require your approval again."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DLL만 해시를 확인하고 변경되면 다시 허용을 요청합니다. 사전과 스크립트는 확인 대상에서 제외됩니다."
+            "value" : "DLL과 SHIORI 및 플러그인용으로 불러오는 사전, 스크립트 등의 배포 파일을 검사하고 변경 시 다시 확인해요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只校验 DLL 的哈希值，文件变更后会再次请求授权。词典和脚本不在校验范围内。"
+            "value" : "校验 DLL 以及为 SHIORI 和插件加载的词典、脚本等分发文件。变更后需重新授权。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只比對 DLL 的雜湊值，檔案變更後會再次要求授權。字典和指令碼不在比對範圍內。"
+            "value" : "驗證 DLL 以及為 SHIORI 和外掛載入的字典、指令碼等發行檔案。變更後需重新授權。"
           }
         }
       }
@@ -1621,6 +1621,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請檢查 HTTPS index.json URL 和 32 位元組公開金鑰。"
+          }
+        }
+      }
+    },
+    "HTTPでは通信中に更新ファイルが改ざんされるおそれがあります。この配布元のすべてのコンテンツに適用されます。設定の「ネットワーク」で取り消せます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP updates can be tampered with in transit. This permission covers all content from this origin. Revoke it in Settings → Network."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP에서는 전송 중 업데이트 파일이 변조될 수 있어요. 이 배포처의 모든 콘텐츠에 적용돼요. 설정의 네트워크에서 취소할 수 있어요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 HTTP 传输的更新文件可能遭到篡改。此授权适用于该来源的所有内容，可在设置的“网络”中撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過 HTTP 傳輸的更新檔案可能遭到竄改。此授權適用於該來源的所有內容，可在設定的「網路」中撤銷。"
+          }
+        }
+      }
+    },
+    "HTTP更新を許可" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow HTTP Updates"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 업데이트 허용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 HTTP 更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許 HTTP 更新"
           }
         }
       }
@@ -4927,6 +4985,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此設定的說明"
+          }
+        }
+      }
+    },
+    "この配布元からのHTTP更新を許可しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow HTTP updates from this source?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 배포처에서 HTTP 업데이트를 허용할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许从此来源通过 HTTP 更新吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許從此來源透過 HTTP 更新嗎？"
           }
         }
       }
@@ -12264,6 +12351,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次使用的Ghost"
+          }
+        }
+      }
+    },
+    "前回の許可から変更された配布ファイル" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files changed since the last approval"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지난 허용 이후 변경된 배포 파일"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自上次授权以来变更的分发文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次授權後變更的發行檔案"
           }
         }
       }

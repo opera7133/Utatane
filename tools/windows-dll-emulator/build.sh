@@ -2,6 +2,9 @@
 # No arguments: build and test for this Mac. --embed: assemble the app's helper.
 set -euo pipefail
 cd "$(dirname "$0")"
+snapshot=../../packages/shiori/external/windows/Sources/WindowsContentSnapshot.swift
+# The standalone source archive includes the shared reader beside the scripts.
+if [[ -f WindowsContentSnapshot.swift ]]; then snapshot=WindowsContentSnapshot.swift; fi
 contents=
 if [[ ${1:-} == --embed ]]; then
     contents=$2
@@ -59,7 +62,7 @@ for arch in "$@"; do
         -DBUILD_SHARED_LIBS=OFF -DUNICORN_LEGACY_STATIC_ARCHIVE=ON
     cmake --build "$build" --parallel 6 --target unicorn_archive
     xcrun clang -arch "$arch" -Wall -Wextra -Wno-unused-parameter -O2 -I"$source_dir/include" -c Sources/CPU.c -o "$build/CPU.o"
-    xcrun swiftc -target "$arch-apple-macos14.0" -O -import-objc-header Sources/CPU.h Sources/*.swift "$build/CPU.o" \
+    xcrun swiftc -target "$arch-apple-macos14.0" -O -import-objc-header Sources/CPU.h "$snapshot" Sources/*.swift "$build/CPU.o" \
         "$build/libunicorn.a" -o "$work/$arch"
     slices+=("$work/$arch")
 done
@@ -75,7 +78,7 @@ if [[ -n "$contents" ]]; then
     cp "$source_dir"/{COPYING,COPYING.LGPL2,COPYING_GLIB,AUTHORS.TXT,CREDITS.TXT} "$resources/"
     cp README.md "$resources/"
     gzip -nc "$work/source.tar" > "$resources/unicorn-$version.tar.gz"
-    COPYFILE_DISABLE=1 tar -czf "$resources/host.tar.gz" Sources Tests README.md build.sh test.sh WindowsDLLHost.entitlements -C ../.. LICENSE
+    COPYFILE_DISABLE=1 tar -czf "$resources/host.tar.gz" Sources Tests README.md build.sh test.sh WindowsDLLHost.entitlements -C ../.. LICENSE -C packages/shiori/external/windows/Sources WindowsContentSnapshot.swift
 else
     destination=../../.generated-hosts
     ./test.sh "$host" "$build/CPU.o" "$build/libunicorn.a"

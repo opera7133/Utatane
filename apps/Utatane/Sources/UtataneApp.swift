@@ -1741,7 +1741,7 @@ private struct UtataneRootView: View {
         do {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? fileManager.removeItem(at: root) }
-            _ = try await ContentNetworkUpdater().update(rootDirectory: root, homeURL: homeURL)
+            _ = try await HTTPUpdatePermissions.updater.update(rootDirectory: root, homeURL: homeURL)
             _ = try ArchiveOperationRunner().compress(
                 destinationArchiveURL: archive,
                 sourceDirectoryURL: root,
@@ -3348,9 +3348,21 @@ private struct UtataneRootView: View {
         // Recheck the image on every load, including after a network update.
         if let module = ContentRoot.shioriModuleURL(for: ghost), let settings = emulatedDLLSettings {
             do {
-                if let session = try settings.openApprovedShiori(module, masterDirectory: masterDirectory,
-                                                                 charset: ghost.charset ?? "Shift_JIS", stateDirectory: stateDirectory)
-                {
+                func open(_ settings: WindowsEmulatedDLLSettings) throws -> WindowsEmulatedShiori? {
+                    try settings.openApprovedShiori(module, masterDirectory: masterDirectory,
+                                                    charset: ghost.charset ?? "Shift_JIS", stateDirectory: stateDirectory)
+                }
+                var opened = try open(settings)
+                // An installed native module can bypass the missing-module prompt.
+                // Keep a pending Windows choice from silently falling through to another engine.
+                if opened == nil, settings.hasSavedShioriApproval(for: module) {
+                    guard try approveWindowsShiori(ghost.id.path) else { throw CancellationError() }
+                    guard let updated = emulatedDLLSettings, let session = try open(updated) else {
+                        throw AppError.unsupportedShiori(module.path)
+                    }
+                    opened = session
+                }
+                if let session = opened {
                     if session.recoveredSave {
                         showError(ghost.name + "\n" + String(localized: "保存データを読み込めなかったため、前回のバックアップを復元しました。"))
                     }
@@ -3372,6 +3384,8 @@ private struct UtataneRootView: View {
                         alertController.showError(detail, title: ghost.name + " — SHIORI")
                     }
                 }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 let alert = NSAlert()
                 alert.messageText = ghost.name + " — " + String(localized: "Windows版の栞を起動できませんでした。")
@@ -7390,7 +7404,7 @@ private struct UtataneRootView: View {
                 rootDirectory: ghost.rootDirectory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: updateTarget,
                 operation: .update,
                 progress: { progress in
@@ -7489,7 +7503,7 @@ private struct UtataneRootView: View {
                 rootDirectory: ghost.rootDirectory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: updateTarget,
                 operation: .check
             )
@@ -7622,7 +7636,7 @@ private struct UtataneRootView: View {
                 rootDirectory: plugin.directory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: updateTarget,
                 operation: .update
             )
@@ -7757,7 +7771,7 @@ private struct UtataneRootView: View {
                 rootDirectory: updateBalloon.directory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: updateTarget,
                 operation: .update,
                 progress: { progress in
@@ -7852,7 +7866,7 @@ private struct UtataneRootView: View {
                 rootDirectory: updateShell.directory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: target,
                 operation: .update,
                 progress: { progress in
@@ -8413,7 +8427,11 @@ private struct UtataneRootView: View {
             }
             script = try? await activeSession.handle(event: .shiori(id: eventID, references: references))
         }
-        if script == nil, let fallback = selectedSSTPScript(in: request, for: target) {
+        if script == nil, let fallback = SSTPRequestRouting.script(
+            in: request,
+            sakuraName: target.ghost.characterName(for: 0, shell: target.shell) ?? target.ghost.name,
+            keroName: target.ghost.characterName(for: 1, shell: target.shell) ?? ""
+        ) {
             script = SakuraScript(rawValue: fallback)
         }
         guard let script else {
@@ -8470,31 +8488,6 @@ private struct UtataneRootView: View {
         }
     }
 
-    private func selectedSSTPScript(in request: SSTPRequest, for target: SSTPTarget) -> String? {
-        let sakuraName = target.ghost.characterName(for: 0, shell: target.shell) ?? target.ghost.name
-        let keroName = target.ghost.characterName(for: 1, shell: target.shell) ?? ""
-        var defaultScript: String?
-        var pendingNames: [String]?
-        for header in request.headers {
-            if header.name.caseInsensitiveCompare("IfGhost") == .orderedSame {
-                pendingNames = header.value.split(separator: ",", omittingEmptySubsequences: false)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-            } else if header.name.caseInsensitiveCompare("Script") == .orderedSame {
-                guard let names = pendingNames else {
-                    defaultScript = header.value
-                    continue
-                }
-                pendingNames = nil
-                let matches = names.first?.caseInsensitiveCompare(sakuraName) == .orderedSame
-                    && (names.count < 2 || names[1].caseInsensitiveCompare(keroName) == .orderedSame)
-                if matches {
-                    return header.value
-                }
-            }
-        }
-        return defaultScript
-    }
-
     private func handleSSTPCommunicate(_ request: SSTPRequest, target: SSTPTarget) async -> SSTPResponse {
         guard let sender = request.value(for: "Sender"), let sentence = request.value(for: "Sentence") else {
             return SSTPResponse(statusCode: 400, reason: "Bad Request")
@@ -8535,7 +8528,7 @@ private struct UtataneRootView: View {
         guard let sender = request.value(for: "Sender") ?? request.value(for: "User-Agent") else {
             return SSTPResponse(statusCode: 400, reason: "Bad Request")
         }
-        let parsed = parseSSTPCommand(command, request: request)
+        let parsed = SSTPRequestRouting.command(command, request: request)
         let target = sstpTarget(for: request)
         if request.value(for: "ReceiverGhostUUID") != nil, target == nil {
             return SSTPResponse(statusCode: 404, reason: "Not Found")
@@ -8601,8 +8594,8 @@ private struct UtataneRootView: View {
             _ = await handleArchive(.compress(
                 archivePath: parsed.parameters[0],
                 sourceDirectoryPath: parsed.parameters[1],
-                eventID: sstpOption("--event", in: options),
-                password: sstpOption("--password", in: options)
+                eventID: SSTPRequestRouting.option("--event", in: options),
+                password: SSTPRequestRouting.option("--password", in: options)
             ))
             return SSTPResponse(statusCode: 204, reason: "No Content")
         case "extractarchive":
@@ -8611,8 +8604,8 @@ private struct UtataneRootView: View {
             _ = await handleArchive(.extract(
                 archivePath: parsed.parameters[0],
                 destinationPath: parsed.parameters[1],
-                eventID: sstpOption("--event", in: options),
-                password: sstpOption("--password", in: options)
+                eventID: SSTPRequestRouting.option("--event", in: options),
+                password: SSTPRequestRouting.option("--password", in: options)
             ))
             return SSTPResponse(statusCode: 204, reason: "No Content")
         case "moveasync":
@@ -8642,24 +8635,6 @@ private struct UtataneRootView: View {
         }
         guard let data else { return SSTPResponse(statusCode: 404, reason: "Not Found") }
         return SSTPResponse(additionalData: data)
-    }
-
-    private func parseSSTPCommand(_ command: String, request: SSTPRequest) -> (name: String, parameters: [String]) {
-        if let open = command.firstIndex(of: "["), command.hasSuffix("]") {
-            let name = String(command[..<open])
-            let parameters = command[command.index(after: open) ..< command.index(before: command.endIndex)]
-
-            return (name, SakuraScriptParser().splitArguments(String(parameters)))
-        }
-        let parameters = (0 ..< 256).compactMap { request.value(for: "Reference\($0)") }
-        return (command, parameters)
-    }
-
-    private func sstpOption(_ name: String, in parameters: [String]) -> String? {
-        let prefix = "\(name)="
-        return parameters.first(where: { $0.lowercased().hasPrefix(prefix) }).map {
-            String($0.dropFirst(prefix.count))
-        }
     }
 
     private func handleMCPBridgeCommand(
@@ -9496,7 +9471,7 @@ private struct UtataneRootView: View {
             await pluginRuntime.unloadAll()
         }
         do {
-            let result = try await ContentUpdateBatchJob().run(
+            let result = try await ContentUpdateBatchJob(job: HTTPUpdatePermissions.job).run(
                 targets: targets,
                 operation: operation,
                 progress: { progress in
@@ -9614,7 +9589,7 @@ private struct UtataneRootView: View {
                 rootDirectory: entry.directory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(target: target, operation: .check)
+            let result = try await HTTPUpdatePermissions.job.run(target: target, operation: .check)
             broadcastEvent(SHIORIEventFactory.updateCheckComplete(
                 changedFiles: result.changedFiles,
                 updateType: entry.kind.rawValue
@@ -9752,7 +9727,7 @@ private struct UtataneRootView: View {
                 rootDirectory: entry.directory,
                 homeURL: homeURL
             )
-            let result = try await ContentUpdateJob().run(
+            let result = try await HTTPUpdatePermissions.job.run(
                 target: target,
                 operation: .update,
                 progress: { progress in
